@@ -605,7 +605,7 @@ function StatusClock() {
   useEffect(() => {
     const update = () => {
       setLabel(
-        new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false })
+        new Date().toLocaleTimeString("zh-CN", { hour: "numeric", minute: "2-digit", hour12: false })
       );
     };
     update();
