@@ -25,6 +25,7 @@ export function resolveVoiceConfig(characterId: string, appId?: ContentAppId): V
  * Supported providers:
  * - Minimax: REST API → hex-encoded mp3
  * - OpenAI: REST API → binary audio blob
+ * - ElevenLabs: REST API → binary mp3（浏览器直连失败时自动改走 /api/voice/elevenlabs 转发）
  */
 export async function synthesizeSpeech(
     text: string,
@@ -41,6 +42,10 @@ export async function synthesizeSpeech(
 
     if (provider === "OpenAI") {
         return synthesizeOpenAI(text, voiceConfig);
+    }
+
+    if (provider === "ElevenLabs") {
+        return synthesizeElevenLabs(text, voiceConfig);
     }
 
     return null;
@@ -172,6 +177,153 @@ async function synthesizeOpenAI(text: string, config: VoiceApiConfig): Promise<B
 
     const blob = await response.blob();
     return new Blob([await blob.arrayBuffer()], { type: "audio/mpeg" });
+}
+
+// ── ElevenLabs TTS ──────────────────────────────────
+
+export const ELEVENLABS_DEFAULT_BASE_URL = "https://api.elevenlabs.io";
+export const ELEVENLABS_DEFAULT_MODEL = "eleven_multilingual_v2";
+export const ELEVENLABS_SPEED_MIN = 0.7;
+export const ELEVENLABS_SPEED_MAX = 1.2;
+// 官方文档：language_code 不支持 multilingual_v2；英语专用的 v2 模型也没有意义
+const ELEVENLABS_MODELS_WITHOUT_LANGUAGE_CODE = new Set(["eleven_multilingual_v2", "eleven_flash_v2", "eleven_turbo_v2"]);
+// 浏览器直连被拦过一次（跨域/网络），之后本次会话都直接走服务端转发，省掉一次失败的请求
+let elevenLabsViaProxy = false;
+
+function elevenLabsBaseUrl(config: VoiceApiConfig): string {
+    return (config.baseUrl?.trim() || ELEVENLABS_DEFAULT_BASE_URL).replace(/\/+$/, "").replace(/\/v1$/, "");
+}
+
+function normalizeElevenLabsSpeed(speed: number | undefined): number {
+    if (typeof speed !== "number" || !Number.isFinite(speed)) return 1.0;
+    return Math.min(ELEVENLABS_SPEED_MAX, Math.max(ELEVENLABS_SPEED_MIN, speed));
+}
+
+async function readElevenLabsError(response: Response): Promise<string> {
+    const raw = await response.text().catch(() => "");
+    try {
+        const data = JSON.parse(raw) as { detail?: unknown; error?: unknown; message?: unknown };
+        const detail = data.detail;
+        if (detail && typeof detail === "object" && !Array.isArray(detail)) {
+            const message = (detail as { message?: unknown }).message;
+            if (typeof message === "string" && message) return message;
+        }
+        if (Array.isArray(detail) && detail.length) {
+            const first = detail[0] as { msg?: unknown };
+            if (typeof first?.msg === "string") return first.msg;
+        }
+        if (typeof detail === "string" && detail) return detail;
+        if (typeof data.message === "string" && data.message) return data.message;
+        if (typeof data.error === "string" && data.error) return data.error;
+    } catch { /* not JSON */ }
+    return raw.slice(0, 200) || `HTTP ${response.status}`;
+}
+
+/**
+ * 调 ElevenLabs：先浏览器直连；直连在网络层失败（跨域被拦等）时改走本项目的
+ * /api/voice/elevenlabs 服务端转发。超时错误不重试。
+ */
+async function elevenLabsFetch(
+    config: VoiceApiConfig,
+    path: string,
+    method: "GET" | "POST",
+    payload?: Record<string, unknown>,
+): Promise<Response> {
+    const apiKey = config.apiKey.trim();
+    const baseUrl = elevenLabsBaseUrl(config);
+    const viaProxy = async () => {
+        const response = await fetchWithTimeout("/api/voice/elevenlabs", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ apiKey, baseUrl, path, method, payload }),
+        });
+        // 纯静态部署没有这个转发路由：下次还是先试直连
+        if (response.status === 404) elevenLabsViaProxy = false;
+        return response;
+    };
+    if (elevenLabsViaProxy) return viaProxy();
+    try {
+        return await fetchWithTimeout(`${baseUrl}${path}`, {
+            method,
+            headers: {
+                "xi-api-key": apiKey,
+                ...(method === "POST" ? { "Content-Type": "application/json", Accept: "audio/mpeg" } : {}),
+            },
+            ...(method === "POST" ? { body: JSON.stringify(payload ?? {}) } : {}),
+        });
+    } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
+        elevenLabsViaProxy = true;
+        return viaProxy();
+    }
+}
+
+/** 组装 ElevenLabs 合成请求（单独导出便于测试）。 */
+export function buildElevenLabsSpeechRequest(text: string, config: VoiceApiConfig): { path: string; payload: Record<string, unknown> } {
+    const model = config.model?.trim() || ELEVENLABS_DEFAULT_MODEL;
+    const payload: Record<string, unknown> = { text, model_id: model };
+    const languageCode = config.languageCode?.trim();
+    if (languageCode && !ELEVENLABS_MODELS_WITHOUT_LANGUAGE_CODE.has(model)) {
+        payload.language_code = languageCode;
+    }
+    const speed = normalizeElevenLabsSpeed(config.speechSpeed);
+    // 只在调过语速时才带 voice_settings，否则沿用音色在 ElevenLabs 后台保存的设置
+    if (Math.abs(speed - 1) > 0.001) {
+        payload.voice_settings = { speed };
+    }
+    return {
+        path: `/v1/text-to-speech/${encodeURIComponent(config.defaultVoice.trim())}?output_format=mp3_44100_128`,
+        payload,
+    };
+}
+
+async function synthesizeElevenLabs(text: string, config: VoiceApiConfig): Promise<Blob | null> {
+    if (!config.apiKey?.trim()) throw new Error("ElevenLabs API Key 未配置");
+    if (!config.defaultVoice?.trim()) throw new Error("请先选择 ElevenLabs 音色（Voice ID）");
+
+    const { path, payload } = buildElevenLabsSpeechRequest(text, config);
+    const response = await elevenLabsFetch(config, path, "POST", payload);
+    if (!response.ok) {
+        throw new Error(`ElevenLabs 请求失败 (${response.status}): ${await readElevenLabsError(response)}`);
+    }
+    const buffer = await response.arrayBuffer();
+    if (!buffer.byteLength) throw new Error("ElevenLabs 未返回音频数据");
+    return new Blob([buffer], { type: "audio/mpeg" });
+}
+
+const ELEVENLABS_CATEGORY_LABELS: Record<string, string> = {
+    premade: "默认",
+    cloned: "克隆",
+    professional: "专业克隆",
+    generated: "设计",
+    famous: "名人",
+};
+
+/** 拉取账户里可用的 ElevenLabs 音色（默认音色 + 自己克隆/设计/从音色库添加的），最多 500 个。 */
+export async function listElevenLabsVoices(config: VoiceApiConfig): Promise<{ id: string; name: string }[]> {
+    if (!config.apiKey?.trim()) throw new Error("请先填写 ElevenLabs API Key");
+    const voices: { id: string; name: string }[] = [];
+    let token = "";
+    for (let page = 0; page < 5; page += 1) {
+        const query = `page_size=100&include_total_count=false${token ? `&next_page_token=${encodeURIComponent(token)}` : ""}`;
+        const response = await elevenLabsFetch(config, `/v2/voices?${query}`, "GET");
+        if (!response.ok) {
+            throw new Error(`音色列表获取失败 (${response.status}): ${await readElevenLabsError(response)}`);
+        }
+        const data = await response.json() as {
+            voices?: { voice_id?: string; name?: string; category?: string }[];
+            has_more?: boolean;
+            next_page_token?: string | null;
+        };
+        for (const voice of data.voices ?? []) {
+            if (!voice.voice_id) continue;
+            const label = voice.category ? ELEVENLABS_CATEGORY_LABELS[voice.category] || voice.category : "";
+            voices.push({ id: voice.voice_id, name: `${voice.name || voice.voice_id}${label ? `（${label}）` : ""}` });
+        }
+        if (!data.has_more || !data.next_page_token) break;
+        token = data.next_page_token;
+    }
+    return voices;
 }
 
 // ── iOS audio playback that coexists with speech recognition ──────────
