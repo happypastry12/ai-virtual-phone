@@ -49,8 +49,9 @@ import {
   normalizeJsonTypography,
   parseJsonWithRepair,
   sanitizeGenericJsonCandidate,
-  stripJsonWrapperNoise,
+  stripJsonWrapperNoise as stripJsonWrapperNoiseBase,
 } from "./checkphone-json-repair";
+import { normalizeBlockLabels } from "./checkphone-label-normalize";
 import type { LLMMessage } from "./llm-prompt-assembler";
 import { assemblePromptPayload } from "./llm-prompt-assembler";
 import { formatCoreMemories, formatLongTermMemories } from "./memory-injector";
@@ -78,6 +79,9 @@ import { DEFAULT_CHECKPHONE_BILINGUAL_PROMPT, resolveBilingualPrompt } from "./b
 import { loadCheckPhoneSettings } from "./checkphone-settings";
 import { prepareShortTermContext } from "./short-term-assembler";
 import { loadPhoneSnapshot } from "./checkphone-storage";
+
+// 先去掉思考块/代码块，再把日文化、繁体化的格式标签换回简体（只动标签，不动正文）
+const stripJsonWrapperNoise = (text: string): string => normalizeBlockLabels(stripJsonWrapperNoiseBase(text));
 
 function buildCheckPhoneBilingualInstruction(enabled: boolean, customPrompt?: string): string {
   const prompt = resolveBilingualPrompt(enabled, customPrompt, DEFAULT_CHECKPHONE_BILINGUAL_PROMPT);
