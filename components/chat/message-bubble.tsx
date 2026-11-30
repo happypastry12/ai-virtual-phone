@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useRef, useMemo, memo } from "react";
 import { findCustomStickerByName, resolveCustomStickerUrl } from "@/lib/custom-sticker-storage";
 import { isMediaStoreRef, loadMediaObjectUrl } from "@/lib/media-cache-storage";
 import { getChatImageFromIndexedDB } from "@/lib/chat-asset-storage";
-import { ChatMessage, createOrGetSession, updateMessageMediaStatus, updateMessageMediaData } from "@/lib/chat-storage";
+import { ChatMessage, createOrGetSession, loadChatSessions, updateMessageMediaStatus, updateMessageMediaData } from "@/lib/chat-storage";
 import { resolveContactCard } from "@/lib/contact-card";
 import { loadCharacters } from "@/lib/character-storage";
 import { CHAT_OPEN_SESSION_EVENT, dispatchOpenAddContact } from "@/lib/chat-notification-events";
@@ -98,6 +98,8 @@ export const MessageBubble = memo(function MessageBubble({ msg, onUpdate, charNa
             return <GiftBubble msg={msg} />;
         case "contact_card":
             return <ContactCardBubble msg={msg} characterId={characterId} />;
+        case "group_invite":
+            return <GroupInviteBubble msg={msg} inviterName={msg.senderName || charName} />;
         case "payment_request":
             return <PaymentRequestBubble msg={msg} charName={charName} userName={userName} onShowDetail={onShowDetail} />;
         case "app_card":
@@ -1081,6 +1083,62 @@ function ContactCardBubble({ msg, characterId }: { msg: ChatMessage; characterId
                 document.body,
             )}
         </>
+    );
+}
+
+// ── 群聊邀请卡（group_invite） ─────────────────
+// 角色在私聊里主动拉群后发来的卡片；点开直接进群。群被删掉后显示「群聊已解散」。
+
+function GroupInviteBubble({ msg, inviterName }: { msg: ChatMessage; inviterName?: string }) {
+    const d = msg.mediaData;
+    const groupName = d?.groupInviteName || d?.label || "群聊";
+    const sessionId = d?.groupInviteSessionId || "";
+    const group = useMemo(
+        () => (sessionId ? loadChatSessions().find(session => session.id === sessionId && session.isGroup) ?? null : null),
+        [sessionId],
+    );
+    const avatars = useMemo(() => {
+        const characters = loadCharacters();
+        const ids = group?.participantIds?.length
+            ? group.participantIds
+            : (d?.groupInviteMembers || [])
+                .map(name => characters.find(character => character.name === name)?.id)
+                .filter((id): id is string => Boolean(id));
+        return ids
+            .map(id => characters.find(character => character.id === id))
+            .filter((character): character is NonNullable<typeof character> => Boolean(character))
+            .slice(0, 4)
+            .map(character => ({ id: character.id, name: character.name, avatar: character.avatar || "" }));
+    }, [group, d?.groupInviteMembers]);
+
+    function handleClick(e: React.MouseEvent) {
+        e.stopPropagation();
+        if (!group) return;
+        window.dispatchEvent(new CustomEvent(CHAT_OPEN_SESSION_EVENT, { detail: { sessionId: group.id } }));
+    }
+
+    return (
+        <div className="chat-contact-card chat-group-invite-card" onClick={handleClick} role="button" data-dissolved={group ? undefined : true}>
+            <div className="chat-group-invite-title">邀请你加入群聊</div>
+            <div className="chat-contact-card-main chat-group-invite-main">
+                <div className="chat-group-invite-desc">
+                    {group
+                        ? `${inviterName || "对方"}邀请你加入群聊「${groupName}」，进入可查看详情。`
+                        : `群聊「${groupName}」已解散。`}
+                </div>
+                <div className="chat-group-invite-avatars">
+                    {avatars.map(item => (
+                        <div key={item.id} className="chat-group-invite-avatar">
+                            {item.avatar ? <img src={item.avatar} alt="" /> : <CharAvatarFallbackInline name={item.name} />}
+                        </div>
+                    ))}
+                    {Array.from({ length: Math.max(0, 4 - avatars.length) }).map((_, index) => (
+                        <div key={`empty-${index}`} className="chat-group-invite-avatar is-empty" />
+                    ))}
+                </div>
+            </div>
+            <div className="chat-contact-card-footer">群聊邀请</div>
+        </div>
     );
 }
 

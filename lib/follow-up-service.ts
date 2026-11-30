@@ -29,7 +29,18 @@ import {
     suppressIdleReconnectUntil,
     type IdleReconnectRule,
 } from "./idle-reconnect-storage";
-import { loadFollowUpConfig } from "./settings-storage";
+import { loadFollowUpConfig, resolveUserIdentity } from "./settings-storage";
+import { generateGroupChatCompletion } from "./group-chat-engine";
+import { applyAIGroupAdminActionForSession, isGroupMuted } from "./group-admin";
+import {
+    isForegroundGenerationActive,
+    loadGroupAutoChatState,
+    pruneGroupAutoChatState,
+    recordGroupAutoChatRound,
+    resetGroupAutoChatRounds,
+    resolveGroupAutoChatConfig,
+} from "./character-proactivity-settings";
+import { buildGroupIdleInstruction } from "./group-proactive-prompts";
 import { parseAIResponse } from "./rich-message-parser";
 import type { ParsedMessagePart } from "./rich-message-parser";
 import { getStatusRegionConfig, isCustomStatusRegionActive } from "./chat-status-region";
@@ -63,6 +74,7 @@ const POLL_INTERVAL_MS = 3000; // check every 3 s
 const PERIOD_CARE_POLL_INTERVAL_MS = 60_000;
 const BACKGROUND_MESSAGE_STAGGER_MS = 800;
 const SCHEDULED_OUTBOX_GRACE_MS = 8000;
+const GROUP_AUTO_CHAT_POLL_INTERVAL_MS = 30_000;
 
 function resolveFollowUpSenderName(sessionId: string): string {
     const sess = loadChatSessions().find(s => s.id === sessionId);
@@ -246,10 +258,85 @@ export async function requestBackgroundChatReply(sessionId: string): Promise<{ o
     }
 }
 
+export type BackgroundGroupReplyReason = "group_created" | "cross_post" | "idle";
+
+/**
+ * 群聊后台主动轮：不需要用户发消息，让群成员在后台接一轮话。
+ * 用于角色新建的群自动开聊、角色从私聊往群里发消息后其他人接话、群聊冷场续聊。
+ * 与聊天室前台互斥（前台正在生成时跳过），生成期间聊天室显示「正在输入」。
+ */
+export async function requestBackgroundGroupReply(
+    sessionId: string,
+    options?: { instruction?: string; reason?: BackgroundGroupReplyReason },
+): Promise<{ ok: boolean; skipped?: string }> {
+    if (backgroundReplyFiringSet.has(sessionId)) return { ok: false, skipped: "already_running" };
+    const session = loadChatSessions().find(s => s.id === sessionId);
+    if (!session?.isGroup) return { ok: false, skipped: "missing_group" };
+    if ((session.participantIds || []).length === 0) return { ok: false, skipped: "empty_group" };
+    if (isForegroundGenerationActive(sessionId)) return { ok: false, skipped: "foreground_generating" };
+
+    const reason = options?.reason ?? "idle";
+    backgroundReplyFiringSet.add(sessionId);
+    try {
+        const latestMessages = loadChatMessages(session.id);
+        backgroundGeneratingSessions.add(session.id);
+        window.dispatchEvent(new CustomEvent("followup-started", { detail: { sessionId: session.id } }));
+        let roundReasoning: string | undefined;
+        const results = await generateGroupChatCompletion(
+            session,
+            latestMessages,
+            { onReasoning: (text) => { roundReasoning = text; } },
+            { extraInstruction: options?.instruction, disableTools: true },
+        );
+        if (isBackgroundGenerationCancelled(session.id)) return { ok: false, skipped: "cancelled" };
+
+        // 用最新会话判断成员/禁言；本轮里的群管理操作会直接改到这个对象上
+        const liveSession = loadChatSessions().find(s => s.id === sessionId) ?? session;
+        const userName = resolveUserIdentity(undefined, "group_chat")?.name || "用户";
+        let reasoningPending = roundReasoning;
+        let savedVisible = 0;
+        for (const result of results) {
+            if (isBackgroundGenerationCancelled(session.id)) break;
+            // 被踢出或禁言中的角色本轮不再发声（与聊天室前台一致）
+            if (!(liveSession.participantIds || []).includes(result.characterId)) continue;
+            if (isGroupMuted(liveSession, result.characterId)) continue;
+            const saved = await parseAndSaveResponse(result.responseText, session.id, 0, undefined, latestMessages, {
+                senderCharacterId: result.characterId,
+                senderName: result.characterName,
+                reasoningText: reasoningPending,
+                resolveGroupAdminNotice: (data) => applyAIGroupAdminActionForSession(liveSession, result.characterId, data, userName),
+            });
+            reasoningPending = undefined;
+            if (saved.hasVisible) savedVisible += 1;
+        }
+        console.log(`[BackgroundGroupReply] ${reason}: session=${session.id}, speakers=${savedVisible}`);
+        window.dispatchEvent(new CustomEvent("followup-fired", { detail: { sessionId: session.id } }));
+        return { ok: savedVisible > 0 };
+    } catch (error: any) {
+        console.error(`[BackgroundGroupReply] ${reason} error:`, error);
+        // 冷场续聊失败只记日志：它会按轮数自动重试，不往群里刷错误
+        if (reason !== "idle") {
+            pushChatMessage({
+                sessionId,
+                role: "system",
+                content: `⚠️ 群成员接话失败: ${error?.message || String(error)}`,
+            });
+        }
+        window.dispatchEvent(new CustomEvent("followup-fired", { detail: { sessionId } }));
+        return { ok: false };
+    } finally {
+        backgroundGeneratingSessions.delete(sessionId);
+        cancelledBackgroundSessions.delete(sessionId);
+        backgroundReplyFiringSet.delete(sessionId);
+    }
+}
+
 /** Cancel any pending follow-up for a session (called when user sends a message). */
 export function cancelFollowUp(sessionId: string) {
     clearFollowUpSchedule(sessionId);
     cancelFollowUpBailout(sessionId);
+    // 群聊冷场续聊：用户说话了，自动接话轮数重新开始计
+    resetGroupAutoChatRounds(sessionId);
     // 用户发了消息：冷场重连计数清零，按新周期重挂服务端预约
     const idleRule = resetIdleReconnectForSession(sessionId);
     if (idleRule) void armIdleReconnectBailout({ ...idleRule, consecutiveCount: 0 });
@@ -367,8 +454,58 @@ function pollSchedules() {
         pollTimedWakeSchedules(now);
         pollMenstrualPeriodCare(now);
         pollIdleReconnect(now);
+        pollGroupAutoChat(now);
     } catch (e) {
         console.error("[FollowUp] pollSchedules error:", e);
+    }
+}
+
+let lastGroupAutoChatPollAt = 0;
+
+/**
+ * 群聊冷场续聊：开了这个功能的群，安静超过设定时间就让群成员在后台接一轮话。
+ * 用户一直不说话（围观群：一直没进群看）时最多连续接 maxRounds 轮；
+ * 用户发言或进群查看后轮数清零。安静时段内不触发，一次轮询只开一个群。
+ */
+function pollGroupAutoChat(now: number) {
+    if (now - lastGroupAutoChatPollAt < GROUP_AUTO_CHAT_POLL_INTERVAL_MS) return;
+    lastGroupAutoChatPollAt = now;
+    if (now < scheduledOutboxGraceUntil) return;
+    if (isWithinPushQuietHours(now)) return;
+
+    const sessions = loadChatSessions();
+    pruneGroupAutoChatState(new Set(sessions.map(session => session.id)));
+    for (const session of sessions) {
+        if (!session.isGroup) continue;
+        const config = resolveGroupAutoChatConfig(session);
+        if (!config.enabled) continue;
+        if ((session.participantIds || []).length === 0) continue;
+        if (backgroundReplyFiringSet.has(session.id)) continue;
+        if (isForegroundGenerationActive(session.id)) continue;
+
+        const state = loadGroupAutoChatState(session.id);
+        if (state.rounds >= config.maxRounds) continue;
+
+        const messages = loadChatMessages(session.id);
+        const lastSpoken = [...messages].reverse().find(message =>
+            (message.role === "user" || message.role === "assistant") && !message.isRetracted
+        );
+        if (!lastSpoken) continue; // 一句话都没有的空群不硬聊
+        const lastSpokenAt = Date.parse(lastSpoken.createdAt);
+        if (!Number.isFinite(lastSpokenAt)) continue;
+        const idleMs = config.idleMinutes * 60_000;
+        if (now - lastSpokenAt < idleMs) continue;
+        // 上一轮没产出任何消息时，也至少隔一个周期再试
+        if (state.lastFiredAt && now - state.lastFiredAt < idleMs) continue;
+
+        recordGroupAutoChatRound(session.id, now);
+        const idleMinutes = Math.max(1, Math.round((now - lastSpokenAt) / 60000));
+        console.log(`[GroupAutoChat] Firing for group=${session.id}, idle=${idleMinutes}min, round=${state.rounds + 1}/${config.maxRounds}`);
+        void requestBackgroundGroupReply(session.id, {
+            reason: "idle",
+            instruction: buildGroupIdleInstruction(session, idleMinutes),
+        });
+        break;
     }
 }
 
@@ -891,6 +1028,13 @@ export async function parseAndSaveResponse(
          *  tool_call（标记原文，组装器原样进上下文、气泡隐藏）+ tool_notice
          *  （可见灰条），与小手机内直接调用快捷动作的显示一致 */
         shortcutMarker?: { text: string; insertAt: number; name: string };
+        /** 群聊后台轮：校验并落实群管理标签，返回要显示的系统小字；返回 null 整条丢弃。
+         *  不传时群管理标签按原样保存（旧行为）。 */
+        resolveGroupAdminNotice?: (data: ChatMessage["mediaData"]) => {
+            content: string;
+            mediaData: ChatMessage["mediaData"];
+            senderName: string;
+        } | null;
     },
 ): Promise<{ hasVisible: boolean; newCount: number; stateValues: StateValue[] }> {
     const responseBatchId = options?.responseBatchId || createResponseBatchId();
@@ -945,6 +1089,12 @@ export async function parseAndSaveResponse(
             || p.mediaType === "accept_transfer" || p.mediaType === "decline_transfer"
             || p.mediaType === "accept_payment_request" || p.mediaType === "decline_payment_request") {
             handleFollowUpMediaAction(p.mediaType, sessionId, contextMessages);
+            continue;
+        }
+        if (p.mediaType === "group_admin_notice" && options?.resolveGroupAdminNotice) {
+            const applied = options.resolveGroupAdminNotice(p.mediaData);
+            if (!applied) continue; // 无权限/名字不合法：整个标签静默丢弃
+            filteredParts.push({ ...p, content: applied.content, mediaData: applied.mediaData });
             continue;
         }
         if (p.mediaType === "poke") {

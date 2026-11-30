@@ -44,7 +44,13 @@ import { downloadFile } from "@/lib/download-utils";
 import { getSchemes, saveScheme, deleteScheme, type CSSScheme } from "@/lib/css-scheme-storage";
 import { CustomStatusFrame } from "@/components/chat/custom-status-frame";
 import { KeyboardAutoSendDebounceItem } from "@/components/chat/keyboard-auto-send-debounce-item";
-import { ChevronRight, Image as ImageIcon, Video, Mic, UserMinus, UserPlus, Users, Pin, MessageSquare, Search, AlertCircle, Code, Laptop, Trash2, Smile, Sparkles, X, Play, Upload, Download, Save, FolderOpen, type LucideIcon } from "lucide-react";
+import { ChevronRight, Image as ImageIcon, Video, Mic, UserMinus, UserPlus, Users, Pin, MessageSquare, Search, AlertCircle, Code, Laptop, Trash2, Smile, Sparkles, X, Play, Upload, Download, Save, FolderOpen, MessagesSquare, Clock, Repeat, type LucideIcon } from "lucide-react";
+import {
+    formatIdleMinutesLabel,
+    GROUP_AUTO_CHAT_IDLE_OPTIONS,
+    GROUP_AUTO_CHAT_ROUND_OPTIONS,
+    resolveGroupAutoChatConfig,
+} from "@/lib/character-proactivity-settings";
 import { BINDING_ACCENTS, CONTENT_APP_ACCENTS } from "@/lib/ui-accent-colors";
 import CSSSchemeBar from "@/components/ui/css-scheme-picker";
 import { ConfirmDialog } from "@/components/ui/modal";
@@ -532,6 +538,7 @@ export function ChatSettingsPanel({
     const [mutePickerKey, setMutePickerKey] = useState<string | null>(null);
     const [showInvitePicker, setShowInvitePicker] = useState(false);
     const [allowAdminOnUser, setAllowAdminOnUser] = useState(session.allowAdminActionsOnUser === true);
+    const [groupAutoChat, setGroupAutoChat] = useState(() => resolveGroupAutoChatConfig(session));
     if (session.isGroup) pruneExpiredGroupMutes(session);
     const userName = userIdentity?.name || "用户";
     const ownerKey = session.isGroup ? getGroupOwnerKey(session) : "";
@@ -630,6 +637,15 @@ export function ChatSettingsPanel({
             Object.assign(session, updates);
         }
     };
+
+    const saveGroupAutoChat = (patch: Partial<typeof groupAutoChat>) => {
+        const next = { ...groupAutoChat, ...patch };
+        setGroupAutoChat(next);
+        updateSession({ groupAutoChat: next });
+    };
+    // 下拉里补上当前值（老数据或手动改过的值不在预设档位里）
+    const idleOptions = Array.from(new Set<number>([...GROUP_AUTO_CHAT_IDLE_OPTIONS, groupAutoChat.idleMinutes])).sort((a, b) => a - b);
+    const roundOptions = Array.from(new Set<number>([...GROUP_AUTO_CHAT_ROUND_OPTIONS, groupAutoChat.maxRounds])).sort((a, b) => a - b);
 
     const handleClearHistory = () => {
         clearChatSessionMessages(session.id);
@@ -927,6 +943,72 @@ export function ChatSettingsPanel({
                                     <span className="menu-desc">上帝操作：无视群规则直接拿回群主</span>
                                 </div>
                             </button>
+                        )}
+                    </div>
+                )}
+
+                {/* 冷场续聊：群里安静一段时间后，群成员在后台自己接一轮话 */}
+                {session.isGroup && (
+                    <div className="menu-group">
+                        <div className="menu-item">
+                            <ChatInfoIcon icon={MessagesSquare} color={BINDING_ACCENTS.voice} />
+                            <div className="menu-label-group">
+                                <span className="menu-label">冷场续聊</span>
+                                <span className="menu-desc">
+                                    {session.isSpectator
+                                        ? "群里安静一段时间后，成员们自己接着聊"
+                                        : "群里安静一段时间后，群成员自己接着聊，也可能@你"}
+                                </span>
+                            </div>
+                            <div className="menu-right">
+                                <Toggle checked={groupAutoChat.enabled} onChange={enabled => saveGroupAutoChat({ enabled })} />
+                            </div>
+                        </div>
+                        {groupAutoChat.enabled && (
+                            <>
+                                <div className="menu-item">
+                                    <ChatInfoIcon icon={Clock} color={CONTENT_APP_ACCENTS.calendar} />
+                                    <div className="menu-label-group">
+                                        <span className="menu-label">安静多久后接话</span>
+                                    </div>
+                                    <div className="menu-right">
+                                        <select
+                                            className="text-right border-none outline-none ts-13 text-[var(--c-text)] bg-transparent"
+                                            value={groupAutoChat.idleMinutes}
+                                            onChange={e => saveGroupAutoChat({ idleMinutes: Number(e.target.value) })}
+                                        >
+                                            {idleOptions.map(minutes => (
+                                                <option key={minutes} value={minutes}>{formatIdleMinutesLabel(minutes)}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                </div>
+                                <div className="menu-item">
+                                    <ChatInfoIcon icon={Repeat} color={BINDING_ACCENTS.preset} />
+                                    <div className="menu-label-group">
+                                        <span className="menu-label">最多连续接几轮</span>
+                                        <span className="menu-desc">
+                                            {session.isSpectator ? "你进群看一眼后重新计数" : "你说话或进群看一眼后重新计数"}
+                                        </span>
+                                    </div>
+                                    <div className="menu-right">
+                                        <select
+                                            className="text-right border-none outline-none ts-13 text-[var(--c-text)] bg-transparent"
+                                            value={groupAutoChat.maxRounds}
+                                            onChange={e => saveGroupAutoChat({ maxRounds: Number(e.target.value) })}
+                                        >
+                                            {roundOptions.map(rounds => (
+                                                <option key={rounds} value={rounds}>{rounds} 轮</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                </div>
+                                <div className="menu-item" style={{ cursor: "default" }}>
+                                    <div className="menu-label-group">
+                                        <span className="menu-desc">每轮会调用一次群聊 API；小手机开着时才会触发，安静时段内不触发。</span>
+                                    </div>
+                                </div>
+                            </>
                         )}
                     </div>
                 )}
