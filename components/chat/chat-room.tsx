@@ -6398,7 +6398,13 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
             )}
             {richModal === "photo" && (
                 <PhotoInputModal
-                    onSend={(desc, imageDataUrl) => { setRichModal(null); sendRichMessage("image", { label: desc }, "", imageDataUrl); }}
+                    onSend={(desc, imageDataUrls) => {
+                        setRichModal(null);
+                        // 多张就按顺序连发几条图片消息，AI 回复仍然只触发一次
+                        for (const imageDataUrl of imageDataUrls) {
+                            if (!sendRichMessage("image", { label: desc }, "", imageDataUrl)) break;
+                        }
+                    }}
                     onClose={() => setRichModal(null)}
                 />
             )}

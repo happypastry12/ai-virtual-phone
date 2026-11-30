@@ -7,26 +7,77 @@ import { isAndroidBrowser } from "./voice-input-platform";
 // ── Photo Input Modal ─────────────────────────────
 
 interface PhotoInputModalProps {
-    onSend: (description: string, imageDataUrl?: string) => void;
+    /** 一次可以带多张，按选择顺序逐张发出 */
+    onSend: (description: string, imageDataUrls: string[]) => void;
     onClose: () => void;
 }
 
+const MAX_PHOTOS = 9;
+const MAX_PHOTO_EDGE = 1600;                 // 长边超过就等比缩小
+const MAX_PHOTO_BYTES = 1.5 * 1024 * 1024;   // 文件超过也重新压一下
+
+function readFileAsDataUrl(file: Blob): Promise<string> {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(file);
+    });
+}
+
+function loadImageElement(src: string): Promise<HTMLImageElement> {
+    return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error("image decode failed"));
+        img.src = src;
+    });
+}
+
+/** 手机原图动辄几 MB：大图缩到长边 1600px，省存储也省发给模型的流量。GIF 原样保留，免得动图变静图。 */
+async function preparePhotoDataUrl(file: File): Promise<string> {
+    const original = await readFileAsDataUrl(file);
+    if (file.type === "image/gif") return original;
+    try {
+        const img = await loadImageElement(original);
+        const longest = Math.max(img.naturalWidth, img.naturalHeight);
+        if (!longest || (longest <= MAX_PHOTO_EDGE && file.size <= MAX_PHOTO_BYTES)) return original;
+        const scale = Math.min(1, MAX_PHOTO_EDGE / longest);
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return original;
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        // PNG / WebP 可能带透明，用 WebP；其余（照片）用 JPEG
+        const type = file.type === "image/png" || file.type === "image/webp" ? "image/webp" : "image/jpeg";
+        const out = canvas.toDataURL(type, 0.85);
+        return out.length < original.length ? out : original;
+    } catch {
+        return original;
+    }
+}
+
 export function PhotoInputModal({ onSend, onClose }: PhotoInputModalProps) {
-    const [desc, setDesc] = useState("");
-    const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
+    const [images, setImages] = useState<string[]>([]);
+    const [busy, setBusy] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
 
-    const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = () => {
-            setImageDataUrl(reader.result as string);
-        };
-        reader.readAsDataURL(file);
+    const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const files = Array.from(e.target.files ?? []).filter(file => file.type.startsWith("image/"));
+        e.target.value = "";   // 允许删掉后重新选同一张
+        if (!files.length) return;
+        setBusy(true);
+        try {
+            const prepared = await Promise.all(files.slice(0, MAX_PHOTOS).map(preparePhotoDataUrl));
+            setImages(prev => [...prev, ...prepared].slice(0, MAX_PHOTOS));
+        } finally {
+            setBusy(false);
+        }
     };
 
-    const canSend = !!imageDataUrl;
+    const openPicker = () => fileInputRef.current?.click();
+    const canSend = images.length > 0 && !busy;
 
     return (
         <div className="modal-overlay" onClick={onClose}>
@@ -35,45 +86,77 @@ export function PhotoInputModal({ onSend, onClose }: PhotoInputModalProps) {
                 className="modal-dialog"
             >
                 <div className="ts-16 font-semibold text-center text-[var(--c-text)]">发送照片</div>
-                <div
-                    className="w-full rounded-xl flex items-center justify-center ui-placeholder-gradient overflow-hidden cursor-pointer relative"
-                    style={{ minHeight: imageDataUrl ? "auto" : "120px" }}
-                    onClick={() => fileInputRef.current?.click()}
-                >
-                    {imageDataUrl ? (
-                        <img
-                            src={imageDataUrl}
-                            alt="preview"
-                            className="w-full h-auto rounded-xl"
-                            style={{ maxHeight: "240px", objectFit: "contain" }}
-                        />
-                    ) : (
+                {images.length === 0 ? (
+                    <div
+                        className="w-full rounded-xl flex items-center justify-center ui-placeholder-gradient overflow-hidden cursor-pointer relative"
+                        style={{ minHeight: "120px" }}
+                        onClick={openPicker}
+                    >
                         <div className="flex flex-col items-center gap-2 py-6">
                             <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="var(--c-icon)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
                                 <line x1="12" y1="5" x2="12" y2="19" />
                                 <line x1="5" y1="12" x2="19" y2="12" />
                             </svg>
-                            <span className="ts-12 text-[var(--c-icon)]">点击上传图片</span>
+                            <span className="ts-12 text-[var(--c-icon)]">
+                                {busy ? "处理中…" : `点击上传图片（可多选，最多 ${MAX_PHOTOS} 张）`}
+                            </span>
                         </div>
-                    )}
-                    <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={handleFileChange}
-                    />
-                </div>
+                    </div>
+                ) : (
+                    <div className="photo-picker-grid grid grid-cols-3 gap-2 w-full">
+                        {images.map((src, index) => (
+                            <div key={index} className="relative aspect-square rounded-lg overflow-hidden ui-placeholder-gradient">
+                                <img src={src} alt={`照片 ${index + 1}`} className="w-full h-full object-cover" />
+                                <button
+                                    type="button"
+                                    aria-label="移除这张"
+                                    onClick={() => setImages(prev => prev.filter((_, i) => i !== index))}
+                                    className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/55 text-white flex items-center justify-center"
+                                >
+                                    <svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+                                        <line x1="2" y1="2" x2="8" y2="8" />
+                                        <line x1="8" y1="2" x2="2" y2="8" />
+                                    </svg>
+                                </button>
+                            </div>
+                        ))}
+                        {images.length < MAX_PHOTOS && (
+                            <button
+                                type="button"
+                                aria-label="继续添加"
+                                onClick={openPicker}
+                                disabled={busy}
+                                className="aspect-square rounded-lg ui-placeholder-gradient flex items-center justify-center"
+                            >
+                                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="var(--c-icon)" strokeWidth="1.5" strokeLinecap="round">
+                                    <line x1="12" y1="5" x2="12" y2="19" />
+                                    <line x1="5" y1="12" x2="19" y2="12" />
+                                </svg>
+                            </button>
+                        )}
+                    </div>
+                )}
+                <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="hidden"
+                    onChange={e => { void handleFileChange(e); }}
+                />
+                {images.length > 0 && (
+                    <div className="ts-12 text-center text-[var(--c-icon)]">已选 {images.length}/{MAX_PHOTOS} 张</div>
+                )}
                 <div className="flex gap-3 w-full">
                     <button
                         onClick={onClose}
                         className="ui-btn ui-btn-ghost ui-btn-bordered-ghost flex-1"
                     >取消</button>
                     <button
-                        onClick={() => { if (canSend) onSend(desc.trim(), imageDataUrl!); }}
+                        onClick={() => { if (canSend) onSend("", images); }}
                         disabled={!canSend}
                         className="ui-btn ui-btn-success flex-1"
-                    >发送</button>
+                    >{busy ? "处理中…" : images.length > 1 ? `发送 ${images.length} 张` : "发送"}</button>
                 </div>
             </div>
         </div>
