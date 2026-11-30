@@ -29,6 +29,36 @@ export function isAnimatedImageBlob(blob: Blob): boolean {
   return (blob.type || "").toLowerCase() === "image/gif";
 }
 
+/**
+ * APNG（IDAT 之前出现 acTL 块）或动态 WebP（VP8X 动画标记位）。
+ * 这两种文件 MIME 分别是 image/png、image/webp，只看类型分不出来，所以读文件头判断。
+ */
+export async function isAnimatedPngOrWebpBlob(blob: Blob): Promise<boolean> {
+  const mime = (blob.type || "").toLowerCase();
+  if (mime !== "image/png" && mime !== "image/apng" && mime !== "image/webp") return false;
+  try {
+    const head = new Uint8Array(await blob.slice(0, 256 * 1024).arrayBuffer());
+    const tag = (at: number) => String.fromCharCode(head[at], head[at + 1], head[at + 2], head[at + 3]);
+    if (head.length > 8 && head[0] === 0x89 && tag(1).slice(0, 3) === "PNG") {
+      let offset = 8;
+      while (offset + 8 <= head.length) {
+        const length = ((head[offset] << 24) | (head[offset + 1] << 16) | (head[offset + 2] << 8) | head[offset + 3]) >>> 0;
+        const type = tag(offset + 4);
+        if (type === "acTL") return true;
+        if (type === "IDAT") return false;
+        offset += 12 + length;
+      }
+      return false;
+    }
+    if (head.length > 20 && tag(0) === "RIFF" && tag(8) === "WEBP" && tag(12) === "VP8X") {
+      return (head[20] & 0x02) !== 0;
+    }
+  } catch {
+    // 读不了文件头就按静态图处理
+  }
+  return false;
+}
+
 /** 上传前预检：返回给用户看的错误文案，通过则返回 null。 */
 export function checkAnimatedAssetSize(blob: Blob): string | null {
   if (!isAnimatedImageBlob(blob)) return null;
@@ -196,6 +226,10 @@ async function normalizeIncomingBlob(blob: Blob): Promise<Blob> {
     return blob;
   }
   if (!mime.startsWith("image/")) {
+    return blob;
+  }
+  // APNG / 动态 WebP 同理原样保留；超过体积上限时退回旧逻辑（压成静态图），不报错
+  if (blob.size <= ANIMATED_ASSET_MAX_BYTES && await isAnimatedPngOrWebpBlob(blob)) {
     return blob;
   }
   return normalizeRasterBlob(blob);
