@@ -57,6 +57,8 @@ export function cleanStreamText(raw: string, options?: { stripXmlTags?: readonly
     // 单边开标签（还没闭合）也剥掉，避免预览里露出协议残片
     text = text.replace(/\[状态栏\][\s\S]*?$/gi, "");
     text = text.replace(/\[内心\][\s\S]*?$/gi, "");
+    // 建群/群消息动作块发到别的会话，不进私聊预览（未闭合时也隐藏）
+    text = text.replace(/\[(建群|群消息)[^\]\r\n]*\][\s\S]*?(?:\[\/\1\]|$)/g, "");
     // 工具指令参数允许嵌套数组、括号及字符串里的 ]，复用项目统一解析器，不能用 [^]] 截断。
     text = stripTextToolDirectives(text);
     const incompleteTool = text.match(TOOL_DIRECTIVE_START_RE);

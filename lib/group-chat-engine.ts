@@ -286,6 +286,8 @@ export type GroupChatPromptBuildOptions = {
     disableTools?: boolean;
     promptProfile?: CustomAppPromptProfile | null;
     apiConfigId?: string;
+    /** 后台主动轮（新群开聊/冷场续聊/私聊转发后接话）附加在末尾的一条说明，代替空生成续写提示 */
+    extraInstruction?: string;
 };
 
 async function buildGroupChatPromptMessages(
@@ -504,7 +506,13 @@ async function buildGroupChatPromptMessages(
             content: "本次自定义 APP AI 任务只输出严格 JSON。不要输出 Markdown 代码块、解释文字或聊天富媒体指令。",
         });
     }
-    appendEmptyGenerateGuardMessage(llmMessages, config, history);
+    const extraInstruction = options?.extraInstruction?.trim();
+    if (extraInstruction) {
+        // 后台主动轮没有新的用户消息：用这条说明告诉模型这一轮为什么要开口
+        llmMessages.push({ role: "user", content: extraInstruction });
+    } else {
+        appendEmptyGenerateGuardMessage(llmMessages, config, history);
+    }
 
     return { llmMessages, config, preset, regexes, nameToId, memberNames, enabledTools, userName, appTags: activeAppTags };
 }
@@ -804,6 +812,7 @@ export async function generateGroupChatCompletion(
         disableTools: options?.disableTools,
         promptProfile: options?.promptProfile,
         apiConfigId: options?.apiConfigId,
+        extraInstruction: options?.extraInstruction,
     });
     const chars = loadCharacters();
     const participantIds = session.participantIds || [];

@@ -48,6 +48,7 @@ import { generateGroupChatCompletion, generateGroupOfflineChatCompletion, parseG
 import { appendChatOfflineTurn, deleteChatOfflineTurn, deleteChatOfflineTurnsFrom, extractThinkingTag, loadChatOfflineTurns, parseOfflineResponse, saveChatOfflineTurns, updateChatOfflineTurn, type ChatOfflineTurn } from "@/lib/chat-offline-storage";
 import { applyDisplayRegex, applyEditRegex } from "@/lib/llm-prompt-assembler";
 import { scheduleFollowUp, cancelFollowUp, cancelBackgroundGeneration, isBackgroundReplyGenerating } from "@/lib/follow-up-service";
+import { resetGroupAutoChatRounds } from "@/lib/character-proactivity-settings";
 import { useKeyboardDismissAutoSend } from "@/components/chat/use-keyboard-dismiss-auto-send";
 import { cancelBailoutKey } from "@/lib/push-bailout-client";
 import { PENDING_REPLY_PREFIX } from "@/lib/friend-request-engine";
@@ -179,6 +180,7 @@ const CHAT_VISUAL_MEDIA_TYPES = new Set([
     "payment_request",
     "gift",
     "contact_card",
+    "group_invite",
     "image",
     "location",
     "music_share",
@@ -227,6 +229,7 @@ const CHAT_MEDIA_BUBBLE_TYPES = new Set([
     "payment_request",
     "gift",
     "contact_card",
+    "group_invite",
     "image",
     "location",
     "music_share",
@@ -1454,6 +1457,11 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
         setChatActive(true, flushCallback);
         return () => { setChatActive(false); };
     }, [session.id]);
+
+    // 群聊冷场续聊：进群看过就算在场，自动接话轮数重新开始计
+    useEffect(() => {
+        if (session.isGroup) resetGroupAutoChatRounds(session.id);
+    }, [session.id, session.isGroup]);
 
     // --- Follow-up: listen for background service events ---
     useEffect(() => {

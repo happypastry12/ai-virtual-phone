@@ -6640,6 +6640,72 @@
   color: var(--c-icon, #aaa);
 }
 
+/* ── 群聊邀请卡（group_invite）：沿用名片卡的外框与页脚 ── */
+
+.chat-group-invite-card {
+  width: 230px;
+}
+
+.chat-group-invite-title {
+  padding: 11px 12px 0;
+  font-size: calc(14.5px * var(--app-text-scale, 1));
+  font-weight: 600;
+  color: var(--c-text-title, #222);
+}
+
+.chat-group-invite-main {
+  align-items: flex-start;
+  padding-top: 6px;
+}
+
+.chat-group-invite-desc {
+  flex: 1;
+  min-width: 0;
+  font-size: calc(11.5px * var(--app-text-scale, 1));
+  line-height: 1.45;
+  color: var(--c-icon, #888);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.chat-group-invite-avatars {
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  gap: 1px;
+  padding: 1px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--c-card-border, #e5e5e5) 70%, transparent);
+}
+
+.chat-group-invite-avatar {
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--c-input, #f2f2f2);
+}
+
+.chat-group-invite-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.chat-group-invite-avatar .chat-contact-card-avatar-fallback {
+  font-size: calc(9px * var(--app-text-scale, 1));
+}
+
+.chat-group-invite-card[data-dissolved] {
+  cursor: default;
+  opacity: 0.75;
+}
+
 /* 名片建档流程弹窗 */
 .contact-card-flow-dialog {
   max-height: 80vh;

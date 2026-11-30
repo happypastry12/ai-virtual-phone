@@ -20,11 +20,12 @@ import { sendBrowserNotification } from "./browser-notification";
 import type { MomentPost, MomentComment } from "./moments-types";
 import { attachMomentPhotoInBackground, parseMomentPostResponse } from "./moments-engine";
 import { isAbortError, throwIfAborted } from "./abort-utils";
+import { canCharacterSpeakInGroup, dispatchCreateGroupAction, maybeTriggerGroupReplyAfterCrossPost } from "./character-group-create";
 
 // ── Types ──
 
 export type ActionTag = {
-    type: string;      // "朋友圈" | "评论" | "回复" | "消息" | "私信" | "群消息"
+    type: string;      // "朋友圈" | "评论" | "回复" | "消息" | "私信" | "群消息" | "建群"
     actor?: string;    // character name performing the action (group chat multi-role)
     target?: string;   // quoted keyword (for content matching / group name)
     content: string;   // action body
@@ -40,7 +41,7 @@ export type ActionContext = {
 
 // ── Parser ──
 
-const ACTION_TAGS = ["朋友圈", "群消息", "评论", "回复", "消息", "私信"] as const;
+const ACTION_TAGS = ["朋友圈", "群消息", "建群", "评论", "回复", "消息", "私信"] as const;
 
 function normalizeActionQuotes(text: string): string {
     return text.replace(/[\u201C\u201D\u2018\u2019\u300C\u300D]/g, "\"");
@@ -140,6 +141,7 @@ function collectActionBlocks(text: string, requireClosingTag: boolean): {
  *   [消息]内容[/消息]                          — single-person
  *   ["角色名"私信]内容[/私信]                  — group (actor)
  *   [群消息 "群名"]内容[/群消息]                — cross-context
+ *   [建群 "群名"]成员：A、B\n开场白[/建群]      — character creates a group (private chat only)
  */
 export function parseActionTags(text: string): {
     cleanText: string;
@@ -178,7 +180,7 @@ export function parseActionTags(text: string): {
  */
 const KNOWN_ACTION_TAGS = [
     // 中文方括号格式
-    "朋友圈", "评论", "回复", "消息", "群消息", "私信",
+    "朋友圈", "评论", "回复", "消息", "群消息", "私信", "建群",
     // XML 格式 (AI 偶尔幻觉输出)
     "action_chat_message", "action_moments_post",
     "action_comment", "action_reply",
@@ -246,6 +248,9 @@ export async function dispatchActions(
                     break;
                 case "群消息":
                     await dispatchGroupChatMessage(action, effectiveCtx);
+                    break;
+                case "建群":
+                    await dispatchCreateGroupAction(action, effectiveCtx);
                     break;
             }
         } catch (err) {
@@ -444,6 +449,11 @@ async function dispatchGroupChatMessage(action: ActionTag, context: ActionContex
     }
 
     console.log("[ActionParser]", `MATCH: "${groupSession.groupName}" id=${groupSession.id}`);
+    // 只能以群成员身份发言：不在群里或被禁言时丢弃
+    if (!canCharacterSpeakInGroup(groupSession, context.characterId)) {
+        console.log("[ActionParser]", "SKIP: character is not a member of this group or is muted");
+        return;
+    }
     await parseAndSaveResponse(action.content, groupSession.id, 0, undefined, loadChatMessages(groupSession.id), {
         senderCharacterId: context.characterId,
         senderName: loadCharacters().find(c => c.id === context.characterId)?.name,
@@ -453,6 +463,8 @@ async function dispatchGroupChatMessage(action: ActionTag, context: ActionContex
     if (typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("followup-fired", { detail: { sessionId: groupSession.id } }));
     }
+    // 私聊里顺手发到群里之后，按设置让群里其他人接话
+    maybeTriggerGroupReplyAfterCrossPost(groupSession, context.characterId, context);
 }
 
 // ── Content Matching Helpers ──

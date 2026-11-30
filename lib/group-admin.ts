@@ -3,7 +3,7 @@
 // action application and the {{groupRoster}} prompt macro.
 // Member keys: "self" = the user, otherwise characterId.
 
-import { ChatSession, loadChatSessions, saveChatSessions } from "./chat-storage";
+import { ChatSession, loadChatSessions, saveChatSessions, type ChatMessage } from "./chat-storage";
 import { loadCharacters } from "./character-storage";
 
 export const GROUP_SELF_KEY = "self";
@@ -278,6 +278,40 @@ export function applyGroupAdminAction(
     }
     Object.assign(session, updates);
     return updates;
+}
+
+/**
+ * AI 输出的群管理标签：校验执行人与权限后落实到会话，返回要显示的系统小字。
+ * 与聊天室前台的同名逻辑一致；后台主动轮（不在聊天室里）用这一份。
+ * 返回 null 表示标签无效（无权限/名字不对），应整条静默丢弃。
+ */
+export function applyAIGroupAdminActionForSession(
+    session: ChatSession,
+    actorCharacterId: string,
+    data: ChatMessage["mediaData"],
+    userName: string,
+): { content: string; mediaData: ChatMessage["mediaData"]; senderName: string } | null {
+    if (!session.isGroup || !data?.adminAction) return null;
+    const action = data.adminAction as GroupAdminAction;
+    const actorKey = resolveGroupMemberKeyByName(session, data.adminActorName || "", userName);
+    // 执行人必须是输出该标签的角色本人
+    if (!actorKey || actorKey !== actorCharacterId) return null;
+    const targetKey = resolveGroupMemberKeyByName(session, data.adminTargetName || "", userName, { includeOutsiders: action === "invite" });
+    if (!targetKey) return null;
+    if (!canGroupAdminAct(session, actorKey, action, targetKey)) return null;
+    applyGroupAdminAction(session, action, actorKey, targetKey, data.adminMuteMinutes);
+    const actorDisplay = getGroupMemberDisplayName(actorKey, userName);
+    const targetDisplay = getGroupMemberDisplayName(targetKey, userName);
+    return {
+        content: buildGroupAdminNoticeText(action, actorDisplay, targetDisplay, data.adminMuteMinutes),
+        mediaData: {
+            adminAction: action,
+            adminActorName: actorDisplay,
+            adminTargetName: targetDisplay,
+            ...(action === "mute" ? { adminMuteMinutes: data.adminMuteMinutes || 10 } : {}),
+        },
+        senderName: actorDisplay,
+    };
 }
 
 /** Drop expired mute entries from storage (passive expiry). */

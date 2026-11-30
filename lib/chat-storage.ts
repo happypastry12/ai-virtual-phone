@@ -77,6 +77,18 @@ export type ChatSession = {
     groupMutes?: Record<string, string>; // (characterId | "self") → mute expiry ISO
     allowAdminActionsOnUser?: boolean; // characters may kick/mute the user (default off)
     isSpectator?: boolean; // 围观群：用户不在群内，只能生成/线下
+    /** 角色在私聊里主动建的群：记下建群的角色（群主初始也是 TA） */
+    createdByCharacterId?: string;
+    /** 冷场续聊：群里安静超过 idleMinutes 后，由群成员在后台自动接一轮话 */
+    groupAutoChat?: GroupAutoChatConfig;
+};
+
+export type GroupAutoChatConfig = {
+    enabled: boolean;
+    /** 安静多久后接话（分钟） */
+    idleMinutes: number;
+    /** 你一直不说话（围观群：一直没进群看）时，最多连续自动接几轮 */
+    maxRounds: number;
 };
 
 export type ChatMessageStatus = "sending" | "sent" | "read" | "failed";
@@ -110,6 +122,7 @@ export type ChatMessage = {
         | "xiaohongshu_note_share"
         | "gift"
         | "contact_card"
+        | "group_invite"
         | "app_card"
         | "tool_notice"
         | "tool_call"
@@ -135,6 +148,9 @@ export type ChatMessage = {
         pokeSender?: string;      // 拍一拍发起人名字
         pokeTarget?: string;      // 拍一拍目标名字
         contactCardName?: string; // 名片被推荐人名字（渲染时按推荐人同世界实时解析，未建档也可成卡）
+        groupInviteSessionId?: string; // 群聊邀请卡：被邀请加入的群会话 ID
+        groupInviteName?: string;      // 群聊邀请卡：群名（群被删后仍可显示）
+        groupInviteMembers?: string[]; // 群聊邀请卡：建群时一起被拉进来的成员名
         senderName?: string;      // 转账发起人显示名（群聊）
         recipientId?: string;     // 转账收款人角色 ID
         recipientName?: string;   // 转账收款人显示名
@@ -270,6 +286,11 @@ export type ChatAppSettings = {
     callVibrationEnabled?: boolean; // 语音/视频来电等待接听时循环振动（默认开；iOS 网页不支持振动则无效果）
     maxToolRounds?: number; // 单条消息的工具循环轮数上限（默认 5；每轮=一次模型请求，轮内调用条数不限）
     floatingDockEnabled?: boolean; // 悬浮球贴边半隐藏收拢模式（默认关）
+    // ── 角色主动性（未设置时按默认值，见 lib/character-proactivity.ts） ──
+    characterGroupCreateEnabled?: boolean; // 私聊里角色可以主动拉群（默认开）
+    groupCreateAutoReplyEnabled?: boolean; // 新群建好后群成员自动接话（默认开）
+    groupCrossPostReplyEnabled?: boolean;  // 角色从私聊往群里发消息后，其他成员接话（默认开）
+    proactiveBoostEnabled?: boolean;       // 私聊提示词里提醒角色更主动（默认关）
 };
 
 /** 单条消息工具循环轮数上限（默认 5，夹在 1–20 之间） */
@@ -299,6 +320,7 @@ const MEDIA_PREVIEW_MAP: Record<string, string> = {
     poke: "[拍了拍你]", sticker: "[表情]", quote: "[引用]", dice: "[掷骰子]",
     gift: "[礼物]",
     contact_card: "[名片]",
+    group_invite: "[群聊邀请]",
     payment_request: "[代付请求]",
     music: "[音乐]",
     music_share: "[音乐分享]",
@@ -1077,9 +1099,13 @@ export function createOrGetSession(contactId: string): ChatSession {
     return newSession;
 }
 
-export function createGroupSession(groupName: string, participantIds: string[], options?: { isSpectator?: boolean }): ChatSession {
+export function createGroupSession(groupName: string, participantIds: string[], options?: { isSpectator?: boolean; ownerCharacterId?: string }): ChatSession {
     const sessions = loadChatSessions();
     const isSpectator = options?.isSpectator === true;
+    // 角色主动建的群：建群角色当群主，用户是普通成员
+    const characterOwner = !isSpectator && options?.ownerCharacterId && participantIds.includes(options.ownerCharacterId)
+        ? options.ownerCharacterId
+        : undefined;
     const newSession: ChatSession = {
         id: `sess_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         contactId: `group_${Date.now()}`, // synthetic contactId for group
@@ -1093,8 +1119,9 @@ export function createGroupSession(groupName: string, participantIds: string[], 
         groupName,
         participantIds,
         // 围观群用户不在群内，群主落在第一位成员头上
-        groupOwnerId: isSpectator ? participantIds[0] : "self",
+        groupOwnerId: isSpectator ? participantIds[0] : (characterOwner || "self"),
         ...(isSpectator ? { isSpectator: true } : {}),
+        ...(characterOwner ? { createdByCharacterId: characterOwner } : {}),
     };
     saveChatSessions([newSession, ...sessions]);
     return newSession;
