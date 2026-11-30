@@ -60,7 +60,7 @@ import { getMusicControlBridge } from "@/lib/music-control-bridge";
 import { findPlayableMatch, getNeteaseLyrics, getNeteaseSongDetail } from "@/lib/music-service";
 import { approveMemoryWriteRequest } from "@/lib/tool-executor";
 import type { MemoryWriteRequest, ToolResult } from "@/lib/tool-executor";
-import { formatChatUiTime } from "@/lib/chat-time";
+import { formatLineTime } from "@/lib/chat-time";
 import { parseActionTags } from "@/lib/action-parser";
 import { kvGet, kvSet, kvRemove } from "@/lib/kv-db";
 import { creditWalletBalance, payWithWalletBalance } from "@/lib/wallet-storage";
@@ -5489,7 +5489,7 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
                             const showTime = !prevTime || shouldShowTimestamp(turn.createdAt, prevTime);
                             return (
                             <Fragment key={turn.id}>
-                            {showTime && <div className="chat-offline-time">{formatChatUiTime(turn.createdAt)}</div>}
+                            {showTime && <div className="chat-offline-time">{formatLineTime(turn.createdAt)}</div>}
                             <div className="chat-offline-turn">
                                 <div className="chat-offline-entry" data-role="user" style={offlineDisplay.userContent.trim() ? undefined : { display: "none" }}>
                                     {/* 头像占位：默认 display:none（见 chat.css），供自定义 CSS 显示 */}
@@ -5824,7 +5824,7 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
                             {showTime && (
                                 <div className="flex justify-center w-full">
                                     <span className="chat-sys-msg py-[2px] px-2 rounded select-none">
-                                        {formatChatUiTime(msg.createdAt)}
+                                        {formatLineTime(msg.createdAt)}
                                     </span>
                                 </div>
                             )}
@@ -6398,7 +6398,13 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
             )}
             {richModal === "photo" && (
                 <PhotoInputModal
-                    onSend={(desc, imageDataUrl) => { setRichModal(null); sendRichMessage("image", { label: desc }, "", imageDataUrl); }}
+                    onSend={(desc, imageDataUrls) => {
+                        setRichModal(null);
+                        // 多张就按顺序连发几条图片消息，AI 回复仍然只触发一次
+                        for (const imageDataUrl of imageDataUrls) {
+                            if (!sendRichMessage("image", { label: desc }, "", imageDataUrl)) break;
+                        }
+                    }}
                     onClose={() => setRichModal(null)}
                 />
             )}

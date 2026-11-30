@@ -9,7 +9,9 @@ import {
     getThemeAssetDataUrl,
     getThemeAssetMap,
     isAnimatedImageBlob,
+    isAnimatedPngOrWebpBlob,
     checkAnimatedAssetSize,
+    ANIMATED_ASSET_MAX_BYTES,
 } from "./theme-storage";
 import { kvGet, kvSet, registerKvMigration } from "./kv-db";
 
@@ -142,12 +144,19 @@ export function updateStickerPackInfo(packId: string, info: { name?: string; not
 
 // ── Sticker items within a pack ──
 
-/** GIF 原样保留(不经 canvas 重编码,避免动图变静帧);其余图片走压缩。 */
+/** 动图（GIF / APNG / 动态 WebP，3MB 以内）原样保留，不经 canvas 重编码；其余图片走压缩。 */
+async function prepareStickerBlob(blob: Blob): Promise<Blob> {
+    if (isAnimatedImageBlob(blob)) return blob;
+    if (blob.size <= ANIMATED_ASSET_MAX_BYTES && await isAnimatedPngOrWebpBlob(blob)) return blob;
+    return compressStickerImage(blob);
+}
+
+/** GIF / APNG / 动态 WebP 原样保留(不经 canvas 重编码,避免动图变静帧);其余图片走压缩。 */
 export async function addStickerToPack(packId: string, name: string, imageBlob: Blob): Promise<StickerItem | null> {
     const packs = readPacks();
     const pack = packs.find(p => p.id === packId);
     if (!pack) return null;
-    const prepared = isAnimatedImageBlob(imageBlob) ? imageBlob : await compressStickerImage(imageBlob);
+    const prepared = await prepareStickerBlob(imageBlob);
     const assetId = await saveThemeAssetFromBlob(prepared, "sticker");
     const item: StickerItem = {
         id: `stk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -176,8 +185,7 @@ export async function addStickersToPack(
     let failed = 0;
     for (let i = 0; i < items.length; i++) {
         try {
-            const src = items[i].blob;
-            const prepared = isAnimatedImageBlob(src) ? src : await compressStickerImage(src);
+            const prepared = await prepareStickerBlob(items[i].blob);
             const assetId = await saveThemeAssetFromBlob(prepared, "sticker");
             pack.stickers.push({
                 id: `stk_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`,
