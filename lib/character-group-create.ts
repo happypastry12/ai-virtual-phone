@@ -279,7 +279,7 @@ function findReusableGroup(creatorId: string, memberIds: string[], groupName: st
 }
 
 /** 等私聊这一轮回复（前台或后台）全部落库，再往私聊里补消息。 */
-async function waitForSessionIdle(sessionId: string): Promise<void> {
+export async function waitForSessionIdle(sessionId: string): Promise<void> {
     const deadline = Date.now() + PRIVATE_IDLE_WAIT_MS;
     await sleep(300);
     while (Date.now() < deadline && (isForegroundGenerationActive(sessionId) || isBackgroundReplyGenerating(sessionId))) {

@@ -21,6 +21,7 @@ import type { MomentPost, MomentComment } from "./moments-types";
 import { attachMomentPhotoInBackground, parseMomentPostResponse } from "./moments-engine";
 import { isAbortError, throwIfAborted } from "./abort-utils";
 import { canCharacterSpeakInGroup, dispatchCreateGroupAction, maybeTriggerGroupReplyAfterCrossPost } from "./character-group-create";
+import { dispatchPhonePeekAction, extractPhonePeekToken } from "./phone-peek";
 
 // ── Types ──
 
@@ -168,6 +169,13 @@ export function parseActionTags(text: string): {
     // Strip action shells (AI hallucination cleanup)
     cleanText = stripEmptyActionShells(cleanText);
 
+    // [偷看手机]：单独一个标记，没有闭合标签
+    const peek = extractPhonePeekToken(cleanText);
+    if (peek.found) {
+        cleanText = peek.text.trim();
+        actions = [...actions, { type: "偷看手机", content: "", rawText: "[偷看手机]" }];
+    }
+
     return { cleanText, actions };
 }
 
@@ -251,6 +259,9 @@ export async function dispatchActions(
                     break;
                 case "建群":
                     await dispatchCreateGroupAction(action, effectiveCtx);
+                    break;
+                case "偷看手机":
+                    await dispatchPhonePeekAction(action, effectiveCtx);
                     break;
             }
         } catch (err) {

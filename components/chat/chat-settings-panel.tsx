@@ -51,6 +51,7 @@ import {
     GROUP_AUTO_CHAT_ROUND_OPTIONS,
     resolveGroupAutoChatConfig,
 } from "@/lib/character-proactivity-settings";
+import { PhonePeekSettingsSection } from "@/components/chat/phone-peek-settings";
 import { BINDING_ACCENTS, CONTENT_APP_ACCENTS } from "@/lib/ui-accent-colors";
 import CSSSchemeBar from "@/components/ui/css-scheme-picker";
 import { ConfirmDialog } from "@/components/ui/modal";
@@ -945,6 +946,11 @@ export function ChatSettingsPanel({
                             </button>
                         )}
                     </div>
+                )}
+
+                {/* 手机：允许 TA 偷看、能看的范围、不给看的聊天（只在私聊） */}
+                {!session.isGroup && character && (
+                    <PhonePeekSettingsSection characterId={character.id} characterName={character.name} />
                 )}
 
                 {/* 冷场续聊：群里安静一段时间后，群成员在后台自己接一轮话 */}

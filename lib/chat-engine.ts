@@ -5,6 +5,7 @@ import { maybeAppendShortcutCapability } from "./offline-shortcut-capability";
 import { loadCharacters } from "./character-storage";
 import { buildScreenEffectPromptHint } from "./chat-screen-effects";
 import { buildCharacterProactivityPromptHint } from "./character-group-create";
+import { buildPhonePeekPromptHint, expandPhonePeekForPrompt } from "./phone-peek";
 import { emitChatPluginEvent, runChatPluginTransform } from "./chat-plugin-hooks";
 import { buildChatPluginPromptFragments } from "./chat-plugin-storage";
 import type { LlmRequestPayload } from "./chat-plugin-types";
@@ -1895,8 +1896,9 @@ export async function buildChatPromptMessages(
         excludeOfflineSessionId: options?.excludeOfflineSessionId,
         promptTimestampOptions,
     });
+    // 手机快照（手机给TA看 / TA偷看）：最近几条里的展开全文，更早的只留一行摘要
     const promptHistory = applyVisionImagePromptLimit(
-        truncatedHistory.map(msg => ({ ...msg })),
+        expandPhonePeekForPrompt(truncatedHistory, userIdentity?.name?.trim() || "用户").map(msg => ({ ...msg })),
         session.visionImagePromptLimit,
     );
 
@@ -1927,7 +1929,7 @@ export async function buildChatPromptMessages(
     const pluginPromptHint = pluginPrompt.hint?.trim() ? `\n\n### 扩展插件\n${pluginPrompt.hint.trim()}\n` : "";
     // 拉群说明 / 所在的群 / 主动性提示：只给正常线上私聊（线下模式、自定义 APP 任务不加）
     const proactivityHint = !session.isGroup && resolvedAppId === "chat" && !isOfflineMode && !promptProfile
-        ? buildCharacterProactivityPromptHint(character.id)
+        ? buildCharacterProactivityPromptHint(character.id) + buildPhonePeekPromptHint(character.id)
         : "";
     const customAppRichMediaDirectives = formatCustomAppChatDirectivesForPrompt() + buildScreenEffectPromptHint() + pluginPromptHint + proactivityHint;
     const toolsPrompt = toolsEnabled && !usesNativeActions ? formatToolsForPrompt(enabledTools) : "";

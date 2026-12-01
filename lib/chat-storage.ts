@@ -123,6 +123,7 @@ export type ChatMessage = {
         | "gift"
         | "contact_card"
         | "group_invite"
+        | "phone_peek"
         | "app_card"
         | "tool_notice"
         | "tool_call"
@@ -151,6 +152,9 @@ export type ChatMessage = {
         groupInviteSessionId?: string; // 群聊邀请卡：被邀请加入的群会话 ID
         groupInviteName?: string;      // 群聊邀请卡：群名（群被删后仍可显示）
         groupInviteMembers?: string[]; // 群聊邀请卡：建群时一起被拉进来的成员名
+        phonePeekMode?: "handed" | "peek"; // 手机卡片：用户递给 TA 看 / TA 偷看
+        phonePeekParts?: string[];     // 手机卡片：看了哪些（聊天列表、和某人的聊天记录…）
+        phonePeekSections?: string;    // 手机卡片：TA 看到的内容（快照正文）
         senderName?: string;      // 转账发起人显示名（群聊）
         recipientId?: string;     // 转账收款人角色 ID
         recipientName?: string;   // 转账收款人显示名
@@ -321,6 +325,7 @@ const MEDIA_PREVIEW_MAP: Record<string, string> = {
     gift: "[礼物]",
     contact_card: "[名片]",
     group_invite: "[群聊邀请]",
+    phone_peek: "[手机]",
     payment_request: "[代付请求]",
     music: "[音乐]",
     music_share: "[音乐分享]",
