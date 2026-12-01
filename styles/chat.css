@@ -6706,6 +6706,173 @@
   opacity: 0.75;
 }
 
+/* ── 手机卡片（phone_peek）：把手机给 TA 看 / TA 偷看了你的手机 ── */
+
+.chat-phone-peek-card {
+  width: 236px;
+}
+
+.chat-phone-peek-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 12px 10px;
+}
+
+.chat-phone-peek-icon {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  background: linear-gradient(135deg, #6b7cff, #9a6bff);
+}
+
+.chat-phone-peek-card[data-mode="peek"] .chat-phone-peek-icon {
+  background: linear-gradient(135deg, #ff7a8a, #ff9f5a);
+}
+
+.chat-phone-peek-title-group {
+  flex: 1;
+  min-width: 0;
+}
+
+.chat-phone-peek-title {
+  font-size: calc(14px * var(--app-text-scale, 1));
+  font-weight: 600;
+  color: var(--c-text-title, #222);
+}
+
+.chat-phone-peek-parts {
+  margin-top: 2px;
+  font-size: calc(11.5px * var(--app-text-scale, 1));
+  line-height: 1.4;
+  color: var(--c-icon, #888);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.chat-phone-peek-content {
+  margin: 0 12px 10px;
+  padding: 8px 10px;
+  max-height: 260px;
+  overflow-y: auto;
+  border-radius: 8px;
+  background: var(--c-input, #f4f4f4);
+  font-size: calc(11px * var(--app-text-scale, 1));
+  line-height: 1.55;
+  color: var(--c-text, #333);
+  white-space: pre-wrap;
+  word-break: break-word;
+  cursor: text;
+  user-select: text;
+}
+
+/* 「手机给TA看」弹窗 */
+.phone-peek-modal {
+  max-height: 82%;
+  overflow-y: auto;
+}
+
+.phone-peek-scope-list,
+.phone-peek-session-list {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  background: var(--c-input, #f4f4f4);
+  overflow: hidden;
+}
+
+.phone-peek-session-list {
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.phone-peek-scope-row,
+.phone-peek-session-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  font-size: calc(13.5px * var(--app-text-scale, 1));
+  color: var(--c-text, #333);
+  cursor: pointer;
+}
+
+.phone-peek-scope-row + .phone-peek-scope-row,
+.phone-peek-session-row + .phone-peek-session-row {
+  border-top: 1px solid color-mix(in srgb, var(--c-text, #333) 8%, transparent);
+}
+
+.phone-peek-scope-row input,
+.phone-peek-session-row input {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+  accent-color: var(--c-icon-active, #07c160);
+}
+
+.phone-peek-session-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.phone-peek-session-name {
+  font-weight: 500;
+}
+
+.phone-peek-session-preview {
+  font-size: calc(11px * var(--app-text-scale, 1));
+  opacity: 0.55;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 聊天信息 → 手机：可看范围的小标签、不给看的聊天列表 */
+.phone-peek-scope-item {
+  align-items: flex-start;
+}
+
+.phone-peek-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.phone-peek-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--c-text, #333) 15%, transparent);
+  background: transparent;
+  font-size: calc(12px * var(--app-text-scale, 1));
+  color: var(--c-text, #333);
+  opacity: 0.45;
+  cursor: pointer;
+}
+
+.phone-peek-chip[data-active] {
+  opacity: 1;
+  border-color: transparent;
+  background: color-mix(in srgb, var(--c-icon-active, #07c160) 16%, transparent);
+  color: var(--c-icon-active, #07c160);
+  font-weight: 600;
+}
+
+.phone-peek-hidden-list {
+  max-height: 240px;
+  overflow-y: auto;
+  border-top: 1px solid color-mix(in srgb, var(--c-text, #333) 8%, transparent);
+}
+
 /* 名片建档流程弹窗 */
 .contact-card-flow-dialog {
   max-height: 80vh;

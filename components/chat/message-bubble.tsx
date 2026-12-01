@@ -21,7 +21,7 @@ import remarkGfm from "remark-gfm";
 import remarkCjkFriendly from "remark-cjk-friendly";
 import remarkBreaks from "remark-breaks";
 import { createPortal } from "react-dom";
-import { Blocks, Maximize2, ReceiptText } from "lucide-react";
+import { Blocks, Eye, Maximize2, ReceiptText, Smartphone } from "lucide-react";
 import { retryChatGeneratedImage } from "@/lib/generated-image-retry";
 import { hasCharacterReferenceImage } from "@/lib/image-generation-service";
 import { GeneratedImageErrorDialog } from "./generated-image-error-dialog";
@@ -100,6 +100,8 @@ export const MessageBubble = memo(function MessageBubble({ msg, onUpdate, charNa
             return <ContactCardBubble msg={msg} characterId={characterId} />;
         case "group_invite":
             return <GroupInviteBubble msg={msg} inviterName={msg.senderName || charName} />;
+        case "phone_peek":
+            return <PhonePeekBubble msg={msg} charName={charName} />;
         case "payment_request":
             return <PaymentRequestBubble msg={msg} charName={charName} userName={userName} onShowDetail={onShowDetail} />;
         case "app_card":
@@ -1138,6 +1140,40 @@ function GroupInviteBubble({ msg, inviterName }: { msg: ChatMessage; inviterName
                 </div>
             </div>
             <div className="chat-contact-card-footer">群聊邀请</div>
+        </div>
+    );
+}
+
+// ── 手机卡片（phone_peek） ─────────────────
+// 你把手机递给 TA（你这一侧）/ TA 偷看了你的手机（TA 那一侧）。点开能看到 TA 看到的全部内容。
+
+function PhonePeekBubble({ msg, charName }: { msg: ChatMessage; charName?: string }) {
+    const [open, setOpen] = useState(false);
+    const d = msg.mediaData;
+    const handed = d?.phonePeekMode !== "peek";
+    const name = charName || "TA";
+    const parts = d?.phonePeekParts || [];
+    return (
+        <div
+            className="chat-contact-card chat-phone-peek-card"
+            data-mode={handed ? "handed" : "peek"}
+            onClick={e => { e.stopPropagation(); setOpen(value => !value); }}
+            role="button"
+            aria-expanded={open}
+        >
+            <div className="chat-phone-peek-head">
+                <span className="chat-phone-peek-icon" aria-hidden="true">
+                    {handed ? <Smartphone size={20} strokeWidth={1.75} /> : <Eye size={20} strokeWidth={1.75} />}
+                </span>
+                <div className="chat-phone-peek-title-group">
+                    <div className="chat-phone-peek-title">{handed ? `把手机给${name}看了` : `${name}偷看了你的手机`}</div>
+                    <div className="chat-phone-peek-parts">{parts.join("、") || "手机"}</div>
+                </div>
+            </div>
+            {open && d?.phonePeekSections && (
+                <div className="chat-phone-peek-content" onClick={e => e.stopPropagation()}>{d.phonePeekSections}</div>
+            )}
+            <div className="chat-contact-card-footer">{open ? "收起" : (handed ? "看看给了TA什么" : "看看TA看到了什么")}</div>
         </div>
     );
 }

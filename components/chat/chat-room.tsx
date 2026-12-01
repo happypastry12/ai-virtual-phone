@@ -53,7 +53,8 @@ import { useKeyboardDismissAutoSend } from "@/components/chat/use-keyboard-dismi
 import { cancelBailoutKey } from "@/lib/push-bailout-client";
 import { PENDING_REPLY_PREFIX } from "@/lib/friend-request-engine";
 import type { UserIdentity } from "@/components/settings/user-identity";
-import { AlertCircle, Blocks, Check, Trash2, User, ChevronLeft, ChevronRight, Clapperboard, Clock, Gift, Languages, Loader2, MoreHorizontal, X } from "lucide-react";
+import { AlertCircle, Blocks, Check, Trash2, User, ChevronLeft, ChevronRight, Clapperboard, Clock, Gift, Languages, Loader2, MoreHorizontal, Smartphone, X } from "lucide-react";
+import { PhonePeekModal } from "@/components/chat/phone-peek-modal";
 import { setDebugChatState } from "@/lib/debug-store";
 import { SessionCustomCSS } from "@/components/ui/session-custom-css";
 import { setChatActive } from "@/lib/music-action-queue";
@@ -181,6 +182,7 @@ const CHAT_VISUAL_MEDIA_TYPES = new Set([
     "gift",
     "contact_card",
     "group_invite",
+    "phone_peek",
     "image",
     "location",
     "music_share",
@@ -230,6 +232,7 @@ const CHAT_MEDIA_BUBBLE_TYPES = new Set([
     "gift",
     "contact_card",
     "group_invite",
+    "phone_peek",
     "image",
     "location",
     "music_share",
@@ -490,7 +493,7 @@ type PendingMessageJump = {
 };
 
 const TRANSIENT_MESSAGE_PREFIX = "ui-transient-";
-type RichModalKind = "photo" | "text_photo" | "red_packet" | "transfer" | "location" | "transfer_target" | "voice_msg" | "gift" | "system_instruction";
+type RichModalKind = "photo" | "text_photo" | "red_packet" | "transfer" | "location" | "transfer_target" | "voice_msg" | "gift" | "system_instruction" | "phone_peek";
 type ChatTextInputHandle = {
     appendText: (text: string, options?: { focus?: boolean }) => void;
     clear: () => void;
@@ -732,6 +735,8 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
         { icon: <Gift size={22} strokeWidth={1.5} color="var(--c-text)" />, label: "礼物", onClick: () => onOpenRichModal("gift") },
         { icon: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--c-text)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" /></svg>, label: "位置", onClick: () => onOpenRichModal("location") },
         { icon: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--c-text)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><line x1="12" y1="19" x2="12" y2="22" /><line x1="8" y1="22" x2="16" y2="22" /></svg>, label: "语音条", onClick: () => onOpenRichModal("voice_msg") },
+        // 手机给TA看（只在私聊）
+        ...(!isGroup ? [{ icon: <Smartphone size={22} strokeWidth={1.5} color="var(--c-text)" />, label: "手机给TA看", onClick: () => onOpenRichModal("phone_peek") }] : []),
         ...customPlusActions.map(action => ({
             icon: action.appIconDataUrl
                 ? <span className="chat-plus-custom-app-icon" style={{ backgroundImage: `url(${action.appIconDataUrl})` }} aria-hidden="true" />
@@ -6388,6 +6393,19 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
             )}
 
             {/* Rich Media Input Modals */}
+            {richModal === "phone_peek" && !session.isGroup && (
+                <PhonePeekModal
+                    characterId={session.contactId}
+                    characterName={character?.name || "TA"}
+                    currentSessionId={session.id}
+                    onSend={(content, mediaData) => {
+                        setRichModal(null);
+                        // 递完手机直接让 TA 看并反应
+                        if (sendRichMessage("phone_peek", mediaData, content)) void triggerAIResponse();
+                    }}
+                    onClose={() => setRichModal(null)}
+                />
+            )}
             {richModal === "voice_msg" && (
                 <VoiceRecordModal
                     characterId={session.contactId}
