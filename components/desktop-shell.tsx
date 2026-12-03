@@ -39,6 +39,7 @@ import { ShoppingApp } from "@/components/shopping/shopping-app";
 import { GameHubApp } from "@/components/game/game-hub-app";
 import { MixologyApp } from "@/components/mixology/mixology-app";
 import { HomepageApp } from "@/components/homepage/homepage-app";
+import { StandbyApp } from "@/components/standby/standby-app";
 import InterviewMagazineApp from "@/components/interview/interview-magazine-app";
 import { CoCreateApp } from "@/components/cocreate/cocreate-app";
 import { AppMarketApp } from "@/components/app-market/app-market-app";
@@ -1807,6 +1808,7 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets }: Deskto
       startMomentsService();
       startDiaryEntryTimerService();
       void import("@/lib/homepage/homepage-service").then(m => m.startHomepageService()).catch(() => undefined);
+      void import("@/lib/standby/standby-service").then(m => m.startStandbyService()).catch(() => undefined);
       const stopWeixinCloudRealtimeSync = startWeixinCloudRealtimeSync();
       servicesStarted = true;
       cleanupWeixinCloudRealtimeSync = stopWeixinCloudRealtimeSync;
@@ -4099,6 +4101,10 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
 
     if (activeApp === "homepage") {
       return <HomepageApp onClose={() => setActiveApp(null)} onNotice={setNotice} />;
+    }
+
+    if (activeApp === "standby") {
+      return <StandbyApp onClose={() => setActiveApp(null)} onNotice={setNotice} />;
     }
 
     if (activeApp === "appmarket") {

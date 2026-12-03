@@ -1,0 +1,461 @@
+/* ── 配信待機所：和各种不同的 TA 抢频道权 ── */
+
+.sb-app {
+  position: relative;
+  height: 100%;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #2f3350;
+  color: #fff;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.sb-app-list { background: #f1f0f7; color: #24263a; }
+
+.sb-icon-btn {
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  cursor: pointer;
+}
+
+.sb-spin { animation: sb-spin 1s linear infinite; }
+@keyframes sb-spin { to { transform: rotate(360deg); } }
+
+.sb-error {
+  margin: 10px 0 0;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: #fde7ee;
+  color: #b0263f;
+  font-size: calc(12.5px * var(--app-text-scale, 1));
+  line-height: 1.5;
+}
+
+/* 列表 */
+.sb-list-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: var(--page-header-safe-top, 48px);
+  height: var(--page-header-content-height, 42px);
+  padding: 0 14px;
+  flex: none;
+}
+.sb-list-header h1 { margin: 0; font-size: calc(20px * var(--app-text-scale, 1)); font-weight: 700; }
+.sb-list-header p { margin: 2px 0 0; font-size: calc(11px * var(--app-text-scale, 1)); color: #7d8098; }
+.sb-list { flex: 1; overflow-y: auto; padding: 12px 14px calc(30px + env(safe-area-inset-bottom, 0px)); }
+.sb-list-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  margin-bottom: 10px;
+  border-radius: 18px;
+  background: #fff;
+}
+.sb-list-row.focus { box-shadow: 0 0 0 2px #6b72b3; }
+.sb-list-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.sb-list-text b { font-size: calc(15px * var(--app-text-scale, 1)); }
+.sb-list-text span { font-size: calc(12px * var(--app-text-scale, 1)); color: #7d8098; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-char-av {
+  border-radius: 50%;
+  object-fit: cover;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #4b4f78;
+  color: #fff;
+  font-weight: 700;
+}
+.sb-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  border: 0;
+  border-radius: 16px;
+  padding: 8px 12px;
+  background: #eceaf6;
+  color: #3b3f66;
+  font-weight: 700;
+  font-size: calc(13px * var(--app-text-scale, 1));
+  cursor: pointer;
+}
+.sb-pill-primary { background: #3b3f66; color: #fff; }
+.sb-pill:disabled { opacity: 0.6; }
+.sb-hint, .sb-empty { padding: 6px 4px; font-size: calc(12px * var(--app-text-scale, 1)); color: #8b8ea6; line-height: 1.6; }
+
+/* 游戏 */
+.sb-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: var(--page-header-safe-top, 48px);
+  height: var(--page-header-content-height, 42px);
+  padding: 0 10px;
+  flex: none;
+}
+.sb-title { flex: 1; font-size: calc(18px * var(--app-text-scale, 1)); font-weight: 800; letter-spacing: 1px; }
+.sb-rule-btn {
+  border: 0;
+  border-radius: 12px;
+  padding: 5px 10px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font-size: calc(12.5px * var(--app-text-scale, 1));
+  cursor: pointer;
+}
+
+.sb-stage {
+  position: relative;
+  flex: none;
+  height: 188px;
+  margin: 6px 14px 0;
+  border-radius: 16px;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 72% 22%, rgba(255, 214, 150, 0.5), transparent 30%),
+    linear-gradient(#5b4a4a, #2a2230);
+}
+.sb-stage.is-go::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  background: radial-gradient(circle at 50% 45%, rgba(255, 255, 255, 0.3), transparent 60%);
+}
+.sb-desk { position: absolute; left: 0; right: 0; bottom: 0; height: 52px; background: linear-gradient(#7a5638, #4f3522); }
+.sb-mon {
+  position: absolute;
+  left: 34px;
+  bottom: 46px;
+  width: 112px;
+  height: 72px;
+  border: 5px solid #34343f;
+  border-radius: 6px;
+  background: #1c1c26;
+}
+.sb-lamp {
+  position: absolute;
+  right: 48px;
+  top: 20px;
+  width: 42px;
+  height: 26px;
+  border-radius: 22px 22px 4px 4px;
+  background: #f0e2c0;
+  box-shadow: 0 0 30px 12px rgba(255, 220, 160, 0.4);
+}
+.sb-tag {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  z-index: 6;
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: #555a78;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+.sb-tag.live { background: #e0333a; }
+.sb-msg {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  z-index: 3;
+  transform: translate(-50%, -50%);
+  padding: 11px 16px;
+  border: 2px solid rgba(255, 255, 255, 0.8);
+  border-radius: 14px;
+  background: rgba(28, 30, 50, 0.86);
+  white-space: nowrap;
+  font: 900 calc(15px * var(--app-text-scale, 1))/1 "Game Hall Zen Maru Gothic", var(--app-font-family, sans-serif);
+}
+.sb-flash-text {
+  position: absolute;
+  left: 50%;
+  bottom: 62px;
+  z-index: 7;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: #e0333a;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 800;
+  animation: sb-pop 0.2s ease-out;
+}
+.sb-bang {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 5;
+  transform: translate(-50%, -52%);
+  color: #ff3b3b;
+  font: 900 150px/1 "Game Hall Zen Maru Gothic", var(--app-font-family, sans-serif);
+  text-shadow: 5px 5px 0 #fff, -3px -3px 0 #fff, 0 0 36px rgba(255, 60, 60, 0.9);
+}
+.sb-timer {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  z-index: 6;
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: #111;
+  font: 400 12px/1 "Press Start 2P", monospace;
+}
+.sb-onair { position: absolute; left: 50%; bottom: 38px; z-index: 3; transform: translateX(-50%); animation: sb-pop 0.25s ease-out; }
+.sb-capbar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 6;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: 12px;
+  background: rgba(0, 0, 0, 0.55);
+  font-size: calc(13px * var(--app-text-scale, 1));
+  font-weight: 700;
+}
+.sb-capbar i { width: 9px; height: 9px; border-radius: 50%; background: #ff4e4e; animation: sb-blink 1s steps(2) infinite; }
+.sb-big {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 18px;
+  z-index: 7;
+  text-align: center;
+  letter-spacing: 3px;
+  font: 900 60px/1.05 "Game Hall Zen Maru Gothic", var(--app-font-family, sans-serif);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: sb-pop 0.3s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+.sb-big.long { top: 30px; font-size: 42px; letter-spacing: 1px; }
+.sb-big.win { background-image: linear-gradient(#fff7b0, #ffb52e); filter: drop-shadow(0 4px 0 #7a3a00); }
+.sb-big.lose { background-image: linear-gradient(#ffffff, #7da0e8); filter: drop-shadow(0 4px 0 #1d2a55); }
+
+.sb-rivals {
+  display: grid;
+  grid-template-columns: repeat(var(--sb-cols, 8), minmax(0, 1fr));
+  gap: 4px;
+  margin: 12px 14px 0;
+  flex: none;
+}
+.sb-rv {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #cfd2ea;
+  font-size: calc(10.5px * var(--app-text-scale, 1));
+  cursor: pointer;
+}
+.sb-rv span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-rv .sb-av { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.25); transition: transform 0.15s, opacity 0.15s; }
+.sb-rv.off .sb-av { opacity: 0.3; filter: grayscale(1); }
+.sb-rv.off span { opacity: 0.45; text-decoration: line-through; }
+.sb-rv.live .sb-av { box-shadow: 0 0 0 3px #ff4e4e; transform: scale(1.08); }
+.sb-rv.me { cursor: default; }
+.sb-rv.me .sb-av { box-shadow: 0 0 0 2px #fff; }
+.sb-rv-x {
+  position: absolute;
+  top: -4px;
+  right: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #e0333a;
+  color: #fff;
+  font: 800 10px/16px sans-serif;
+  font-style: normal;
+  text-align: center;
+}
+.sb-av {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  border-radius: 50%;
+  line-height: 1;
+}
+.sb-av-user { background: #fff; color: #2f3350; font-weight: 800; }
+
+.sb-go {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(100% - 28px);
+  height: 68px;
+  margin: 14px 14px 0;
+  border: 0;
+  border-radius: 34px;
+  background: #8f91a6;
+  color: #eef;
+  letter-spacing: 2px;
+  font: 900 calc(30px * var(--app-text-scale, 1))/1 "Game Hall Zen Maru Gothic", var(--app-font-family, sans-serif);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  cursor: pointer;
+}
+.sb-go.ready { background: #fff; color: #2f3350; font-size: calc(24px * var(--app-text-scale, 1)); }
+.sb-go.hot {
+  background: linear-gradient(#ff4e4e, #d81f2a);
+  color: #fff;
+  box-shadow: 0 0 0 6px rgba(255, 80, 80, 0.25), 0 0 40px 6px rgba(255, 60, 60, 0.55);
+}
+.sb-go.hot:active { transform: scale(0.98); }
+.sb-go.dead { background: #6a6d82; color: #b9bbcc; cursor: default; }
+.sb-go.dead span { text-decoration: line-through; text-decoration-thickness: 4px; }
+.sb-go.gold { background: #ffd34d; color: #5a3a00; font-size: calc(24px * var(--app-text-scale, 1)); }
+.sb-go.gold:disabled { opacity: 1; cursor: default; }
+
+.sb-panel { flex: 1; min-height: 0; overflow-y: auto; padding: 0 14px calc(24px + env(safe-area-inset-bottom, 0px)); }
+.sb-card { margin-top: 12px; padding: 10px 14px; border-radius: 16px; background: #fff; color: #222; }
+.sb-trash h5 { margin: 0 0 2px; font-size: 12px; color: #8a8fa8; }
+.sb-trash div { display: flex; align-items: center; gap: 8px; font-size: calc(13.5px * var(--app-text-scale, 1)); font-weight: 700; line-height: 1.9; }
+.sb-trash i { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+.sb-trash em {
+  width: 52px;
+  flex: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #8a8fa8;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 500;
+}
+.sb-trash div span { min-width: 0; }
+.sb-tip { margin: 6px 0 0; font-size: 11.5px; color: #8a8fa8; }
+
+.sb-say {
+  position: relative;
+  min-height: 74px;
+  margin-top: 12px;
+  padding: 12px 14px 12px 64px;
+  border: 3px solid #fff;
+  border-radius: 8px;
+  background: #0f0d1c;
+  font-size: calc(14.5px * var(--app-text-scale, 1));
+  line-height: 1.65;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.sb-say .sb-av { position: absolute; left: 12px; top: 12px; }
+.sb-say-who { color: #f7d154; font-size: 12.5px; }
+.sb-rank div { display: flex; align-items: center; gap: 8px; font-size: calc(13.5px * var(--app-text-scale, 1)); line-height: 2; }
+.sb-rank b { width: 22px; color: #8a8fa8; font: 400 10px/1 "Press Start 2P", monospace; }
+.sb-rank .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-rank .s { color: #555; font: 400 10.5px/1 "Press Start 2P", monospace; }
+.sb-rank div.me { color: #c0203f; font-weight: 700; }
+.sb-btns { display: flex; gap: 10px; margin-top: 12px; }
+.sb-btns button {
+  flex: 1;
+  height: 46px;
+  border: 0;
+  border-radius: 23px;
+  background: #fff;
+  color: #2f3350;
+  font-size: calc(15px * var(--app-text-scale, 1));
+  font-weight: 800;
+  cursor: pointer;
+}
+.sb-btns button.primary { background: #ff4e4e; color: #fff; }
+.sb-btns button:disabled { opacity: 0.65; }
+.sb-memo { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.sb-memo span { padding: 6px 10px; border-radius: 12px; background: rgba(255, 255, 255, 0.14); font-size: 12px; }
+
+.sb-confetti { position: absolute; inset: 0; z-index: 20; overflow: hidden; pointer-events: none; }
+.sb-confetti i {
+  position: absolute;
+  top: -24px;
+  width: 8px;
+  height: 14px;
+  border-radius: 2px;
+  animation-name: sb-fall;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+@keyframes sb-fall { to { transform: translateY(980px) rotate(540deg); } }
+@keyframes sb-pop { from { scale: 0.6; opacity: 0; } to { scale: 1; opacity: 1; } }
+@keyframes sb-blink { 50% { opacity: 0.2; } }
+
+/* 规则面板 */
+.sb-sheet-mask { position: absolute; inset: 0; z-index: 30; display: flex; align-items: flex-end; background: rgba(12, 14, 30, 0.5); }
+.sb-sheet {
+  width: 100%;
+  max-height: 86%;
+  overflow-y: auto;
+  padding: 10px 16px calc(24px + env(safe-area-inset-bottom, 0px));
+  border-radius: 24px 24px 0 0;
+  background: #f7f6fb;
+  color: #24263a;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.sb-sheet-grab { width: 40px; height: 5px; margin: 0 auto 10px; border-radius: 3px; background: #d3d1e2; }
+.sb-sheet h3 { margin: 0 0 6px; font-size: calc(17px * var(--app-text-scale, 1)); }
+.sb-rules { margin: 0 0 6px; color: #5d6079; font-size: calc(13px * var(--app-text-scale, 1)); line-height: 1.7; }
+.sb-sheet-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 0;
+  border-bottom: 1px solid #e9e7f2;
+  font-size: calc(14px * var(--app-text-scale, 1));
+}
+.sb-sheet-row input[type="checkbox"] { width: 20px; height: 20px; accent-color: #3b3f66; }
+.sb-variant-list { margin-top: 6px; }
+.sb-variant-list div { display: flex; align-items: center; gap: 10px; padding: 7px 0; }
+.sb-variant-list div.off { opacity: 0.45; }
+.sb-variant-list span { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sb-variant-list b { font-size: calc(14px * var(--app-text-scale, 1)); }
+.sb-variant-list small { color: #7d8098; font-size: calc(12px * var(--app-text-scale, 1)); }
+.sb-sheet-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.sb-sheet-actions > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 42px;
+  border: 0;
+  border-radius: 14px;
+  background: #fff;
+  color: #3b3f66;
+  font-weight: 700;
+  font-size: calc(14px * var(--app-text-scale, 1));
+  cursor: pointer;
+}
+.sb-sheet-actions > button.danger { color: #c0203f; }
+.sb-sheet-actions > button:disabled { opacity: 0.6; }
+.sb-infos { display: flex; flex-direction: column; gap: 8px; padding: 4px 2px; }
+.sb-infos p { margin: 0; color: #8b8ea6; font-size: 13px; }
+.sb-infos div { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border-radius: 12px; background: #fff; }
+.sb-infos b { font-size: 13.5px; }
+.sb-infos span { color: #3b3f55; font-size: 13px; line-height: 1.6; }
+.sb-infos small { color: #9a9cb3; font-size: 11px; }

@@ -39,6 +39,11 @@ export function findCharacter(characterId: string): Character | undefined {
     return loadCharacters().find(character => character.id === characterId);
 }
 
+/** 这个角色眼里用户叫什么（聊天槽位绑定的用户身份）。 */
+export function resolveTaskUserName(characterId: string): string {
+    return resolveUserIdentity(characterId, "chat")?.name?.trim() || "用户";
+}
+
 export async function runCharacterTask(params: CharacterTaskParams): Promise<CharacterTaskResult> {
     const character = findCharacter(params.characterId);
     if (!character) throw new ChatEngineError("找不到这个角色。");

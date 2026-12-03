@@ -16,7 +16,7 @@ export type FanCardInput = {
     launch?: Record<string, string>;
     /** 写进聊天记录（也就是模型看到）的文字，站在角色视角 */
     historyText: string;
-    /** 发完卡片后让角色接着发消息（会调用一次模型） */
+    /** 发完卡片后让角色接着发消息（会调用一次模型，后台进行，不阻塞） */
     followUp?: boolean;
     /** 卡片算谁发的：默认角色 */
     role?: "assistant" | "user";
@@ -52,7 +52,8 @@ export async function postFanCard(input: FanCardInput): Promise<ChatMessage | nu
         window.dispatchEvent(new CustomEvent("chat-messages-updated", { detail: { sessionId: session.id } }));
     }
     if (input.followUp) {
-        await requestBackgroundChatReply(session.id).catch(error => console.warn("[fan-card] follow-up failed", error));
+        // 不等回复：模型可能要好几秒，界面先往下走
+        void requestBackgroundChatReply(session.id).catch(error => console.warn("[fan-card] follow-up failed", error));
     }
     return message;
 }

@@ -2,7 +2,7 @@
 
 import { ChevronLeft, ChevronRight, Loader2, RefreshCw, Lock, Settings2, Sparkles, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { consumeAppLaunchParams } from "@/lib/app-launch";
+import { consumeAppLaunchParams, openAppWith } from "@/lib/app-launch";
 import { loadCharacters } from "@/lib/character-storage";
 import type { Character } from "@/lib/character-types";
 import { loadChatContacts } from "@/lib/chat-storage";
@@ -312,6 +312,7 @@ export function HomepageApp({ onClose, onNotice }: Props) {
                         <button type="button" onClick={() => setView("bbs")}>
                             {labels.bbs}{page.posts.some(post => post.authorType === "character" && Date.now() - new Date(post.createdAt).getTime() < 86_400_000) && <span className="hp-new">NEW!</span>}
                         </button>
+                        <button type="button" onClick={() => openAppWith("standby", { characterId: page.characterId })}>配信待機所</button>
                     </nav>
                     <div className="hp-log">
                         <h4>■ {labels.log}</h4>

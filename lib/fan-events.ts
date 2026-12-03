@@ -32,14 +32,20 @@ function loadAll(): FanEvent[] {
     }
 }
 
-export function recordFanEvent(input: Omit<FanEvent, "id" | "createdAt"> & { createdAt?: string }): FanEvent {
+/**
+ * 写一条事件。传了 id 且已存在时覆盖那一条（并挪到最新），
+ * 用来让「这次玩了几局」这种汇总只占一行。
+ */
+export function recordFanEvent(input: Omit<FanEvent, "id" | "createdAt"> & { id?: string; createdAt?: string }): FanEvent {
     const event: FanEvent = {
-        ...input,
+        characterId: input.characterId,
+        feature: input.feature,
+        label: input.label,
         summary: input.summary.trim().slice(0, 600),
-        id: `fan_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+        id: input.id || `fan_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
         createdAt: input.createdAt || new Date().toISOString(),
     };
-    const next = [...loadAll(), event].slice(-MAX_EVENTS);
+    const next = [...loadAll().filter(item => item.id !== event.id), event].slice(-MAX_EVENTS);
     kvSet(FAN_EVENTS_KEY, JSON.stringify(next));
     return event;
 }

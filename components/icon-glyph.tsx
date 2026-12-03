@@ -40,6 +40,7 @@ import {
   mdiHammerWrench,
   mdiGlassCocktail,
   mdiWeb,
+  mdiBroadcast,
   mdiStorefrontOutline,
 } from "@mdi/js";
 
@@ -69,6 +70,7 @@ const MDI_PATHS: Record<IconId, string> = {
   qa: mdiHammerWrench,
   mixology: mdiGlassCocktail,
   homepage: mdiWeb,
+  standby: mdiBroadcast,
   vnplay: mdiPlayCircle,
   vnchapters: mdiBookmark,
   moments: mdiCamera,
