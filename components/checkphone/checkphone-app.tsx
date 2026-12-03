@@ -36,8 +36,10 @@ import {
   Heart,
   ChevronRight,
   Languages,
-  History
+  History,
+  Monitor
 } from "lucide-react";
+import { PcPeek } from "@/components/pcpeek/pc-peek";
 import { PageShell } from "@/components/ui/page-shell";
 import { ConfirmDialog, Toggle } from "@/components/ui";
 import { CheckPhoneDebugErrorCard } from "@/components/checkphone/checkphone-debug-error-card";
@@ -345,6 +347,9 @@ export function CheckPhoneApp({ onClose }: CheckPhoneAppProps) {
   const [historyGroups, setHistoryGroups] = useState<{ characterId: string; name: string; entries: CheckPhoneProjectionEntry[] }[]>([]);
   const [confirmClearHistoryCharId, setConfirmClearHistoryCharId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // PC拝見：同一个角色的电脑
+  const [pcPeekOpen, setPcPeekOpen] = useState(false);
+  useEffect(() => { setPcPeekOpen(false); }, [activeCharId]);
   const [promptEditorOpen, setPromptEditorOpen] = useState(false);
   const [promptDraft, setPromptDraft] = useState(DEFAULT_CHECKPHONE_BILINGUAL_PROMPT);
   const [checkPhoneSettings, setCheckPhoneSettings] = useState<CheckPhoneSettings>({
@@ -574,9 +579,14 @@ export function CheckPhoneApp({ onClose }: CheckPhoneAppProps) {
   if (activeCharacter) {
     return (
       <div className="cp-fullscreen-simulator">
+        {pcPeekOpen && (
+          <div className="cp-pcpeek-layer">
+            <PcPeek characterId={activeCharacter.id} onClose={() => setPcPeekOpen(false)} />
+          </div>
+        )}
         <div className={`cp-fullscreen-inner ${!manifest ? "is-empty" : ""}`}>
           {/* Floating Controls overhauled for real status bar */}
-          {!isEmbeddedAppOpen && (
+          {!isEmbeddedAppOpen && !pcPeekOpen && (
             <div className="cp-floating-controls">
               <div className="cp-floating-settings" ref={settingsPanelRef}>
                 <button className="cp-float-back" onClick={handleBack} aria-label="Back to Archive">
@@ -635,6 +645,9 @@ export function CheckPhoneApp({ onClose }: CheckPhoneAppProps) {
               </div>
 
               <div className="cp-floating-actions">
+                <button className="cp-float-refresh cp-float-pc" onClick={() => setPcPeekOpen(true)} aria-label="偷看TA的电脑" title="PC拝見">
+                  <Monitor size={18} strokeWidth={2.25} />
+                </button>
                 <button className="cp-float-refresh" onClick={handleGenerate} aria-label="Refresh Signal" disabled={!!activeState?.loading}>
                   <RefreshCw size={18} strokeWidth={2.5} className={activeState?.loading ? "cp-spin" : undefined} />
                 </button>
