@@ -53,8 +53,11 @@ import { useKeyboardDismissAutoSend } from "@/components/chat/use-keyboard-dismi
 import { cancelBailoutKey } from "@/lib/push-bailout-client";
 import { PENDING_REPLY_PREFIX } from "@/lib/friend-request-engine";
 import type { UserIdentity } from "@/components/settings/user-identity";
-import { AlertCircle, Blocks, Check, Trash2, User, ChevronLeft, ChevronRight, Clapperboard, Clock, Gift, Languages, Loader2, MoreHorizontal, Smartphone, X } from "lucide-react";
+import { AlertCircle, Blocks, Check, Trash2, User, ChevronLeft, ChevronRight, Clapperboard, Clock, Gift, Languages, Loader2, Moon, MoreHorizontal, Smartphone, X } from "lucide-react";
 import { PhonePeekModal } from "@/components/chat/phone-peek-modal";
+import { ChatSceneBanner, ChatSceneEndingView, ChatScenePicker } from "@/components/chat/chat-scene";
+import { CHAT_SCENES, CHAT_SCENE_PICKER_EVENT, CHAT_SCENE_UPDATED_EVENT, clearChatSceneEnding, consumeChatScenePickerRequest, getActiveChatScene, getChatSceneEnding, type ActiveChatScene, type ChatSceneEnding } from "@/lib/chat-scene";
+import { beginChatScene, endChatScene, runChatSceneNote } from "@/lib/chat-scene-engine";
 import { setDebugChatState } from "@/lib/debug-store";
 import { SessionCustomCSS } from "@/components/ui/session-custom-css";
 import { setChatActive } from "@/lib/music-action-queue";
@@ -495,7 +498,7 @@ type PendingMessageJump = {
 };
 
 const TRANSIENT_MESSAGE_PREFIX = "ui-transient-";
-type RichModalKind = "photo" | "text_photo" | "red_packet" | "transfer" | "location" | "transfer_target" | "voice_msg" | "gift" | "system_instruction" | "phone_peek";
+type RichModalKind = "photo" | "text_photo" | "red_packet" | "transfer" | "location" | "transfer_target" | "voice_msg" | "gift" | "system_instruction" | "phone_peek" | "scene";
 type ChatTextInputHandle = {
     appendText: (text: string, options?: { focus?: boolean }) => void;
     clear: () => void;
@@ -636,6 +639,8 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
     onStopGeneration: () => void;
     onTriggerAIResponse: () => void;
 	onSendSticker: (name: string, url?: string) => void;
+    /** 场景模式等需要换输入框提示文字时 */
+    placeholderOverride?: string;
 }>(function ChatTextInputBar({
     characterName,
     characterId,
@@ -667,6 +672,7 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
     onStopGeneration,
     onTriggerAIResponse,
     onSendSticker,
+    placeholderOverride,
 }, ref) {
     const [inputText, setInputText] = useState("");
     const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -739,6 +745,8 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
         { icon: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--c-text)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><line x1="12" y1="19" x2="12" y2="22" /><line x1="8" y1="22" x2="16" y2="22" /></svg>, label: "语音条", onClick: () => onOpenRichModal("voice_msg") },
         // 手机给TA看（只在私聊）
         ...(!isGroup ? [{ icon: <Smartphone size={22} strokeWidth={1.5} color="var(--c-text)" />, label: "手机给TA看", onClick: () => onOpenRichModal("phone_peek") }] : []),
+        // 场景模式：喫煙所 / 阳台……（只在私聊）
+        ...(!isGroup ? [{ icon: <Moon size={22} strokeWidth={1.5} color="var(--c-text)" />, label: "场景模式", onClick: () => onOpenRichModal("scene") }] : []),
         ...customPlusActions.map(action => ({
             icon: action.appIconDataUrl
                 ? <span className="chat-plus-custom-app-icon" style={{ backgroundImage: `url(${action.appIconDataUrl})` }} aria-hidden="true" />
@@ -823,7 +831,7 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
                 disabled={inputLocked}
                 placeholder={inputLocked
                     ? (isSpectator ? "围观中，你不在这个群里" : `禁言中，剩余${Math.ceil(muteRemainingMs / 60000)}分钟`)
-                    : (theaterMode ? "写下番外指令..." : undefined)}
+                    : (theaterMode ? "写下番外指令..." : placeholderOverride)}
             />
 
             <div className="chat-input-actions">
@@ -1141,6 +1149,9 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
 
     // Rich media input modals
     const [richModal, setRichModal] = useState<RichModalKind | null>(null);
+    // 场景模式（喫煙所等）：进行中的场景、结束画面（都以共享数据为准，迷你聊天窗里也同步）
+    const [activeScene, setActiveScene] = useState<ActiveChatScene | null>(() => (session.isGroup ? null : getActiveChatScene(session.id, { includeExpired: true })));
+    const [sceneEnding, setSceneEnding] = useState<ChatSceneEnding | null>(() => (session.isGroup ? null : getChatSceneEnding(session.id)));
     const [transferTarget, setTransferTarget] = useState<Character | null>(null);
     // Media detail modal (red packet / transfer detail view)
     const [mediaDetailMsg, setMediaDetailMsg] = useState<ChatMessage | null>(null);
@@ -1169,6 +1180,27 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
     useEffect(() => {
         setTheaterMode(kvGet(CHAT_THEATER_MODE_PREFIX + session.id) === "1");
     }, [session.id]);
+
+    useEffect(() => {
+        const syncScene = () => {
+            setActiveScene(session.isGroup ? null : getActiveChatScene(session.id, { includeExpired: true }));
+            setSceneEnding(session.isGroup ? null : getChatSceneEnding(session.id));
+        };
+        syncScene();
+        window.addEventListener(CHAT_SCENE_UPDATED_EVENT, syncScene);
+        return () => window.removeEventListener(CHAT_SCENE_UPDATED_EVENT, syncScene);
+    }, [session.id, session.isGroup]);
+
+    // 主页上的「喫煙所」链接：打开聊天后直接弹出选场景
+    useEffect(() => {
+        if (session.isGroup) return;
+        if (consumeChatScenePickerRequest(session.id)) setRichModal("scene");
+        const onPickerRequest = (event: Event) => {
+            if ((event as CustomEvent<{ sessionId?: string }>).detail?.sessionId === session.id) setRichModal("scene");
+        };
+        window.addEventListener(CHAT_SCENE_PICKER_EVENT, onPickerRequest);
+        return () => window.removeEventListener(CHAT_SCENE_PICKER_EVENT, onPickerRequest);
+    }, [session.id, session.isGroup]);
 
     // 聊天插件：进入聊天广播 session.opened
     useEffect(() => {
@@ -4133,6 +4165,17 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
         });
     };
 
+    const handleSceneEnd = useCallback(() => {
+        endChatScene(session.id);
+    }, [session.id]);
+
+    const handleSceneStart = (options: { sceneId: ActiveChatScene["sceneId"]; pace: ActiveChatScene["pace"]; leaveNote: boolean }) => {
+        setRichModal(null);
+        if (session.isGroup) return;
+        clearChatSceneEnding(session.id);
+        beginChatScene({ sessionId: session.id, characterId: session.contactId, ...options });
+    };
+
     const toggleTheaterMode = () => {
         setShowPlusMenu(false);
         setShowEmojiPanel(false);
@@ -5424,7 +5467,7 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
     } : undefined;
 
     return (
-        <div ref={wrapperRef} className={`session-${session.id} chat-room-wrapper page-shell inset-0 flex flex-col z-20`} style={chatRoomBackgroundStyle} {...(bgLoading ? { "data-loading": "" } : {})} {...(bgImageResolved ? { "data-has-bg-image": "" } : {})} {...(showSettings ? { "data-settings-open": "" } : {})}>
+        <div ref={wrapperRef} className={`session-${session.id} chat-room-wrapper page-shell inset-0 flex flex-col z-20`} style={chatRoomBackgroundStyle} {...(bgLoading ? { "data-loading": "" } : {})} {...(bgImageResolved ? { "data-has-bg-image": "" } : {})} {...(showSettings ? { "data-settings-open": "" } : {})} {...(activeScene ? { "data-scene": activeScene.sceneId } : {})}>
             {/* Custom CSS Injection for this session — scoped to prevent leaking */}
             {liveCSS && (
                 <SessionCustomCSS css={liveCSS} scope={`.session-${session.id}`} />
@@ -5446,7 +5489,7 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
                             : (session.alias || character?.name || `User_${session.contactId.slice(-4)}`)}
                         {(isGenerating || isOfflineGenerating) && (
                             <span className="chat-typing-indicator">
-                                {offlineMode ? "线下生成中" : "对方正在输入"}<span className="chat-typing-dots"><i/><i/><i/></span>
+                                {offlineMode ? "线下生成中" : activeScene ? CHAT_SCENES[activeScene.sceneId].ambient : "对方正在输入"}<span className="chat-typing-dots"><i/><i/><i/></span>
                             </span>
                         )}
                     </span>
@@ -5462,6 +5505,15 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
                 slotProps={{ sessionId: session.id, isGroup: !!session.isGroup }}
                 className="chat-plugin-header chat-room-main-pane"
             />
+            {activeScene && !session.isGroup && (
+                <ChatSceneBanner
+                    key={activeScene.startedAt}
+                    scene={activeScene}
+                    timeZone={character?.timeZone}
+                    onLeave={handleSceneEnd}
+                    onTimeUp={handleSceneEnd}
+                />
+            )}
 
             {/* Message List */}
             <div
@@ -6270,6 +6322,7 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
                 onStopGeneration={clearStuckGeneration}
                 onTriggerAIResponse={triggerAIResponse}
                 onSendSticker={(name, url) => { setShowStickerPanel(false); sendRichMessage("sticker", { label: name, stickerUrl: url }); }}
+                placeholderOverride={activeScene ? "小声说……" : undefined}
             />
             ))}
 
@@ -6496,6 +6549,23 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
                 <LocationInputModal
                     onSend={(loc) => { setRichModal(null); sendRichMessage("location", { label: loc }); }}
                     onClose={() => setRichModal(null)}
+                />
+            )}
+            {richModal === "scene" && !session.isGroup && (
+                <ChatScenePicker
+                    characterId={session.contactId}
+                    characterName={character?.name || "TA"}
+                    timeZone={character?.timeZone}
+                    onStart={handleSceneStart}
+                    onClose={() => setRichModal(null)}
+                />
+            )}
+            {sceneEnding && (
+                <ChatSceneEndingView
+                    ending={sceneEnding}
+                    timeZone={character?.timeZone}
+                    onRetry={() => { void runChatSceneNote(session.id); }}
+                    onClose={() => clearChatSceneEnding(session.id)}
                 />
             )}
             {richModal === "system_instruction" && (

@@ -6,6 +6,7 @@ import { loadCharacters } from "./character-storage";
 import { buildScreenEffectPromptHint } from "./chat-screen-effects";
 import { buildCharacterProactivityPromptHint } from "./character-group-create";
 import { buildPhonePeekPromptHint, expandPhonePeekForPrompt } from "./phone-peek";
+import { buildChatScenePrompt } from "./chat-scene";
 import { emitChatPluginEvent, runChatPluginTransform } from "./chat-plugin-hooks";
 import { buildChatPluginPromptFragments } from "./chat-plugin-storage";
 import type { LlmRequestPayload } from "./chat-plugin-types";
@@ -1988,6 +1989,15 @@ export async function buildChatPromptMessages(
         offlineSummaryTag: preset?.story_summary_tag?.trim() || "summary",
         nativeToolHistory: usesNativeActions,
     });
+    // 场景模式（喫煙所等）进行中：在最后加一段场景说明
+    if (!session.isGroup && resolvedAppId === "chat" && !isOfflineMode && !promptProfile) {
+        const scenePrompt = buildChatScenePrompt(session.id, {
+            characterName: character.name,
+            userName: userIdentity?.name?.trim() || "用户",
+            timeZone: character.timeZone,
+        }, now);
+        if (scenePrompt) llmMessages.push({ role: "system", content: scenePrompt });
+    }
     if (promptProfile?.output === "plain_text") {
         llmMessages.push({
             role: "system",

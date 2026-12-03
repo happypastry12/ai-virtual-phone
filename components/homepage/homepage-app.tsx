@@ -3,6 +3,9 @@
 import { ChevronLeft, ChevronRight, Loader2, RefreshCw, Lock, Settings2, Sparkles, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { consumeAppLaunchParams, openAppWith } from "@/lib/app-launch";
+import { CHAT_SCENES, requestChatScenePicker } from "@/lib/chat-scene";
+import { isLikelySmoker } from "@/lib/chat-scene-engine";
+import { findDirectSession } from "@/lib/fan-card";
 import { loadCharacters } from "@/lib/character-storage";
 import type { Character } from "@/lib/character-types";
 import { loadChatContacts } from "@/lib/chat-storage";
@@ -313,6 +316,17 @@ export function HomepageApp({ onClose, onNotice }: Props) {
                             {labels.bbs}{page.posts.some(post => post.authorType === "character" && Date.now() - new Date(post.createdAt).getTime() < 86_400_000) && <span className="hp-new">NEW!</span>}
                         </button>
                         <button type="button" onClick={() => openAppWith("standby", { characterId: page.characterId })}>配信待機所</button>
+                        <button type="button" onClick={() => {
+                            const chat = findDirectSession(page.characterId);
+                            if (!chat) {
+                                onNotice?.("先加 TA 的 LINE 好友，才能一起去");
+                                return;
+                            }
+                            requestChatScenePicker(chat.id);
+                            window.dispatchEvent(new CustomEvent("open-app", { detail: { appId: "chat", sessionId: chat.id } }));
+                        }}>
+                            {CHAT_SCENES[isLikelySmoker(page.characterId) ? "smoking" : "veranda"].name}
+                        </button>
                     </nav>
                     <div className="hp-log">
                         <h4>■ {labels.log}</h4>
