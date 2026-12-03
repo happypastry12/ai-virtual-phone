@@ -42,6 +42,7 @@ import { HomepageApp } from "@/components/homepage/homepage-app";
 import { StandbyApp } from "@/components/standby/standby-app";
 import { YumeApp } from "@/components/yume/yume-app";
 import { BirthdayApp } from "@/components/birthday/birthday-app";
+import { WorldlineApp } from "@/components/worldline/worldline-app";
 import InterviewMagazineApp from "@/components/interview/interview-magazine-app";
 import { CoCreateApp } from "@/components/cocreate/cocreate-app";
 import { AppMarketApp } from "@/components/app-market/app-market-app";
@@ -4117,6 +4118,10 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
 
     if (activeApp === "birthday") {
       return <BirthdayApp onClose={() => setActiveApp(null)} onNotice={setNotice} />;
+    }
+
+    if (activeApp === "worldline") {
+      return <WorldlineApp onClose={() => setActiveApp(null)} onNotice={setNotice} />;
     }
 
     if (activeApp === "appmarket") {

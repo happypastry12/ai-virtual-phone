@@ -32,6 +32,7 @@ import {
     type StandbySettings,
     type StandbyVariant,
 } from "@/lib/standby/standby-storage";
+import { worldlineSuffix } from "@/lib/worldline/worldline-storage";
 
 type Phase = "ready" | "waiting" | "go" | "result";
 
@@ -422,7 +423,7 @@ export function StandbyApp({ onClose, onNotice }: Props) {
                             <div key={character.id} className={`sb-list-row${character.id === currentId ? " focus" : ""}`}>
                                 <CharacterAvatar character={character} />
                                 <div className="sb-list-text">
-                                    <b>{character.name}</b>
+                                    <b>{character.name}{worldlineSuffix(character.id)}</b>
                                     <span>{saved ? `${saved.variants.length} 个不同的 TA · ${saved.wins} 胜 ${saved.losses} 败` : "还没召集对手"}</span>
                                 </div>
                                 {saved ? (

@@ -22,6 +22,7 @@ import {
     type YumeItem,
     type YumeRoom,
 } from "@/lib/yume/yume-storage";
+import { worldlineSuffix } from "@/lib/worldline/worldline-storage";
 
 type View = "list" | "room" | "dex";
 
@@ -262,7 +263,7 @@ export function YumeApp({ onClose, onNotice }: Props) {
                             <button key={character.id} type="button" className="ym-list-row" onClick={() => openRoom(character.id)}>
                                 <CharacterAvatar character={character} />
                                 <span className="ym-list-text">
-                                    <b>{character.name}の物置</b>
+                                    <b>{character.name}{worldlineSuffix(character.id)}の物置</b>
                                     <small>{count ? `もの ${count}${fresh ? `　あたらしい ${fresh}` : ""}` : "まだ からっぽ"}</small>
                                 </span>
                                 <ChevronRight size={18} />

@@ -13,6 +13,7 @@ import { kvGet, kvSet, registerKvMigration } from "./kv-db";
 import { emitChatPluginEvent, runChatPluginTransformSync } from "./chat-plugin-hooks";
 import { parseAIResponse } from "./rich-message-parser";
 import { extractTextToolDirectiveText } from "./text-tool-protocol";
+import { filterWorldlineConflicts } from "./worldline/worldline-storage";
 
 export const DEFAULT_VISION_IMAGE_PROMPT_LIMIT = 1;
 export const MAX_VISION_IMAGE_PROMPT_LIMIT = 20;
@@ -1113,8 +1114,10 @@ export function createOrGetSession(contactId: string): ChatSession {
     return newSession;
 }
 
-export function createGroupSession(groupName: string, participantIds: string[], options?: { isSpectator?: boolean; ownerCharacterId?: string }): ChatSession {
+export function createGroupSession(groupName: string, rawParticipantIds: string[], options?: { isSpectator?: boolean; ownerCharacterId?: string }): ChatSession {
     const sessions = loadChatSessions();
+    // 对消灭防止：同一个人的两条世界线不能同框，后来的那个不进群
+    const participantIds = filterWorldlineConflicts(rawParticipantIds);
     const isSpectator = options?.isSpectator === true;
     // 角色主动建的群：建群角色当群主，用户是普通成员
     const characterOwner = !isSpectator && options?.ownerCharacterId && participantIds.includes(options.ownerCharacterId)

@@ -23,6 +23,7 @@ import {
     type HomepageTheme,
 } from "./homepage-storage";
 import { addYumeKeepsake } from "../yume/yume-engine";
+import { isWorldlineConflict } from "../worldline/worldline-storage";
 
 const TAGS = ["homepage"];
 
@@ -314,7 +315,7 @@ export async function addFriendPost(ownerId: string, friendId?: string): Promise
     if (!page || !owner) return null;
     const contactIds = new Set(loadChatContacts().map(contact => contact.characterId));
     const candidates = loadCharacters().filter(character =>
-        character.id !== ownerId && contactIds.has(character.id) && canRun(character.id));
+        character.id !== ownerId && contactIds.has(character.id) && canRun(character.id) && !isWorldlineConflict(ownerId, character.id));
     const friend = friendId ? candidates.find(character => character.id === friendId) : candidates[Math.floor(Math.random() * candidates.length)];
     if (!friend) return null;
 

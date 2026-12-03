@@ -20,6 +20,7 @@ import { loadBindingConfig, loadWorldBooks, resolveBinding } from "../settings-s
 import { unlockOutfit } from "../wardrobe/wardrobe-storage";
 import { YUME_EMOJI, normalizeYumeEmoji } from "../yume/yume-icons";
 import { addYumeKeepsake } from "../yume/yume-engine";
+import { isWorldlineConflict } from "../worldline/worldline-storage";
 import {
     BIRTHDAY_INVESTIGATION_STEPS,
     loadActiveBirthdayEvent,
@@ -89,7 +90,9 @@ export function detectBirthday(characterId: string): { month: number; day: numbe
 // ── 脚本 ───────────────────────────────────────────
 
 function friendCandidates(characterId: string): { id: string; name: string }[] {
-    const ids = new Set(loadChatSessions().filter(session => !session.isGroup && session.contactId !== characterId).map(session => session.contactId));
+    const ids = new Set(loadChatSessions()
+        .filter(session => !session.isGroup && session.contactId !== characterId && !isWorldlineConflict(characterId, session.contactId))
+        .map(session => session.contactId));
     return Array.from(ids).map(id => ({ id, name: findCharacter(id)?.name ?? "" })).filter(item => item.name).slice(0, 6);
 }
 

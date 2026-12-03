@@ -31,6 +31,7 @@ import {
     type CharacterHomepage,
     type HomepageFrequency,
 } from "@/lib/homepage/homepage-storage";
+import { worldlineSuffix } from "@/lib/worldline/worldline-storage";
 
 type View = "list" | "top" | "profile" | "bbs";
 
@@ -201,7 +202,7 @@ export function HomepageApp({ onClose, onNotice }: Props) {
                             <div key={character.id} className="hp-list-row">
                                 <Avatar character={character} />
                                 <div className="hp-list-text">
-                                    <b>{character.name}</b>
+                                    <b>{character.name}{worldlineSuffix(character.id)}</b>
                                     <span>{homepage ? `${homepage.title} · ${relativeTime(homepage.updatedAt)}更新` : "还没有主页"}</span>
                                 </div>
                                 {homepage ? (

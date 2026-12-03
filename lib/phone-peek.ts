@@ -30,6 +30,7 @@ import { kvGet, kvSet } from "./kv-db";
 import { requestBackgroundChatReply } from "./follow-up-service";
 import { waitForSessionIdle } from "./character-group-create";
 import type { ActionContext, ActionTag } from "./action-parser";
+import { isWorldlineSessionHidden } from "./worldline/worldline-storage";
 
 // ── 范围与设置 ──────────────────────────────────────────────
 
@@ -172,7 +173,9 @@ export function listPhonePeekSessions(options?: { excludeSessionId?: string; inc
         ? loadPhonePeekSettings(options.characterId).hiddenSessionIds
         : []);
     return loadChatSessions()
-        .filter(session => session.id !== options?.excludeSessionId && !hidden.has(session.id))
+        .filter(session => session.id !== options?.excludeSessionId && !hidden.has(session.id)
+            // 对消灭防止：和另一条世界线的 TA 的聊天，这位看不到
+            && !(options?.characterId && isWorldlineSessionHidden(session, options.characterId)))
         .map(session => {
             const label = sessionLabel(session, characters);
             if (!label) return null;
@@ -332,7 +335,7 @@ export async function buildPhonePeekSnapshot(params: {
     const hidden = new Set(settings.hiddenSessionIds);
     const userName = resolveUserIdentity(viewer.id, "chat")?.name?.trim() || "用户";
     const sessions = loadChatSessions()
-        .filter(session => !hidden.has(session.id) && Boolean(sessionLabel(session, characters)))
+        .filter(session => !hidden.has(session.id) && Boolean(sessionLabel(session, characters)) && !isWorldlineSessionHidden(session, viewer.id))
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
     const parts: string[] = [];
@@ -346,7 +349,7 @@ export async function buildPhonePeekSnapshot(params: {
         const picked = params.mode === "handed"
             ? (params.chatSessionIds || [])
                 .map(id => loadChatSessions().find(session => session.id === id))
-                .filter((session): session is ChatSession => Boolean(session && sessionLabel(session, characters)))
+                .filter((session): session is ChatSession => Boolean(session && sessionLabel(session, characters) && !isWorldlineSessionHidden(session, viewer.id)))
             : sessions
                 .filter(session => session.id !== ownSessionId && lastVisibleMessage(loadChatMessages(session.id)))
                 .slice(0, PEEK_LOG_SESSIONS);

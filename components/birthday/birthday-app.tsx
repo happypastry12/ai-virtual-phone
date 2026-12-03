@@ -24,6 +24,7 @@ import { loadCharacters } from "@/lib/character-storage";
 import type { Character } from "@/lib/character-types";
 import { loadHomepage } from "@/lib/homepage/homepage-storage";
 import { pixelEmoji } from "@/lib/yume/pixel-emoji";
+import { worldlineSuffix } from "@/lib/worldline/worldline-storage";
 
 type View = "list" | "detail" | "gate" | "clear";
 
@@ -178,7 +179,7 @@ export function BirthdayApp({ onClose, onNotice }: Props) {
                             <button key={item.id} type="button" className="bd-row" onClick={() => openCharacter(item.id)}>
                                 <Avatar character={item} />
                                 <span className="bd-row-text">
-                                    <b>{item.name}</b>
+                                    <b>{item.name}{worldlineSuffix(item.id)}</b>
                                     <small>{day ? `生日 ${day.month}/${day.day} · ${days === 0 ? "就是今天" : `还有 ${days} 天`}` : "还没设置生日"}{cleared ? ` · 通关 ${cleared} 次` : ""}</small>
                                 </span>
                                 {running && <em className="bd-live">开催中</em>}

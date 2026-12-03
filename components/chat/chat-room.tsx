@@ -58,6 +58,7 @@ import { PhonePeekModal } from "@/components/chat/phone-peek-modal";
 import { ChatSceneBanner, ChatSceneEndingView, ChatScenePicker } from "@/components/chat/chat-scene";
 import { CHAT_SCENES, CHAT_SCENE_PICKER_EVENT, CHAT_SCENE_UPDATED_EVENT, clearChatSceneEnding, consumeChatScenePickerRequest, getActiveChatScene, getChatSceneEnding, type ActiveChatScene, type ChatSceneEnding } from "@/lib/chat-scene";
 import { beginChatScene, endChatScene, keepChatSceneNote, runChatSceneNote } from "@/lib/chat-scene-engine";
+import { getWorldlineOf } from "@/lib/worldline/worldline-storage";
 import { CHAT_JUMP_EVENT, consumeChatJump, openAppWith, peekChatJump } from "@/lib/app-launch";
 import { collectChatMessageToYume } from "@/lib/yume/yume-engine";
 import { setDebugChatState } from "@/lib/debug-store";
@@ -1153,6 +1154,8 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
     const [richModal, setRichModal] = useState<RichModalKind | null>(null);
     // 场景模式（喫煙所等）：进行中的场景、结束画面（都以共享数据为准，迷你聊天窗里也同步）
     const [activeScene, setActiveScene] = useState<ActiveChatScene | null>(() => (session.isGroup ? null : getActiveChatScene(session.id, { includeExpired: true })));
+    // 世界線ラボ派生出来的角色：顶部标一条「世界線 β · 记忆不和本线共享」
+    const worldline = useMemo(() => (session.isGroup ? null : getWorldlineOf(session.contactId)), [session.contactId, session.isGroup]);
     const [sceneEnding, setSceneEnding] = useState<ChatSceneEnding | null>(() => (session.isGroup ? null : getChatSceneEnding(session.id)));
     const [transferTarget, setTransferTarget] = useState<Character | null>(null);
     // Media detail modal (red packet / transfer detail view)
@@ -5507,7 +5510,7 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
     } : undefined;
 
     return (
-        <div ref={wrapperRef} className={`session-${session.id} chat-room-wrapper page-shell inset-0 flex flex-col z-20`} style={chatRoomBackgroundStyle} {...(bgLoading ? { "data-loading": "" } : {})} {...(bgImageResolved ? { "data-has-bg-image": "" } : {})} {...(showSettings ? { "data-settings-open": "" } : {})} {...(activeScene ? { "data-scene": activeScene.sceneId } : {})}>
+        <div ref={wrapperRef} className={`session-${session.id} chat-room-wrapper page-shell inset-0 flex flex-col z-20`} style={chatRoomBackgroundStyle} {...(bgLoading ? { "data-loading": "" } : {})} {...(bgImageResolved ? { "data-has-bg-image": "" } : {})} {...(showSettings ? { "data-settings-open": "" } : {})} {...(activeScene ? { "data-scene": activeScene.sceneId } : {})} {...(worldline ? { "data-worldline": worldline.label } : {})}>
             {/* Custom CSS Injection for this session — scoped to prevent leaking */}
             {liveCSS && (
                 <SessionCustomCSS css={liveCSS} scope={`.session-${session.id}`} />
@@ -5545,6 +5548,12 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
                 slotProps={{ sessionId: session.id, isGroup: !!session.isGroup }}
                 className="chat-plugin-header chat-room-main-pane"
             />
+            {worldline && !activeScene && (
+                <div className="chat-worldline-banner chat-room-main-pane">
+                    <span className="chat-worldline-tag">WORLD {worldline.label}</span>
+                    <span>世界線 {worldline.label} · 记忆不和本线共享</span>
+                </div>
+            )}
             {activeScene && !session.isGroup && (
                 <ChatSceneBanner
                     key={activeScene.startedAt}

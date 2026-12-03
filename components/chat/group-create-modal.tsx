@@ -7,6 +7,7 @@ import { resolveUserIdentity } from "@/lib/settings-storage";
 import { Character } from "@/lib/character-types";
 import { Input } from "@/components/ui/form";
 import { ChatFallbackAvatar } from "./chat-fallback-avatar";
+import { isWorldlineConflict } from "@/lib/worldline/worldline-storage";
 
 type GroupCreateModalProps = {
     onClose: () => void;
@@ -26,13 +27,17 @@ export function GroupCreateModal({ onClose, onCreate }: GroupCreateModalProps) {
         .map(c => ({ ...c, char: chars.find(ch => ch.id === c.characterId) }))
         .filter(c => c.char) as (typeof contacts[number] & { char: Character })[];
 
+    // 对消灭防止：同一个人的两条世界线不能拉进同一个群
+    const isBlocked = (id: string) => !selectedIds.has(id) && [...selectedIds].some(other => isWorldlineConflict(other, id));
     const toggle = (id: string) => {
+        if (isBlocked(id)) return;
         setSelectedIds(prev => {
             const next = new Set(prev);
             if (next.has(id)) next.delete(id); else next.add(id);
             return next;
         });
     };
+    const blockedCount = enriched.filter(c => isBlocked(c.characterId)).length;
 
     const selectedChars = [...selectedIds]
         .map(id => chars.find(c => c.id === id))
@@ -55,11 +60,14 @@ export function GroupCreateModal({ onClose, onCreate }: GroupCreateModalProps) {
                             <div className="chat-contact-list">
                                 {enriched.map(c => {
                                     const isSelected = selectedIds.has(c.characterId);
+                                    const blocked = isBlocked(c.characterId);
                                     return (
                                         <div
                                             key={c.characterId}
                                             className="chat-contact-item"
                                             onClick={() => toggle(c.characterId)}
+                                            style={blocked ? { opacity: 0.35, cursor: "not-allowed" } : undefined}
+                                            aria-disabled={blocked || undefined}
                                         >
                                             <div className="chat-contact-avatar" style={isSelected ? { outline: "3px solid var(--c-success)", outlineOffset: "2px" } : undefined}>
                                                 {c.char.avatar ? (
@@ -68,11 +76,14 @@ export function GroupCreateModal({ onClose, onCreate }: GroupCreateModalProps) {
                                                     <ChatFallbackAvatar />
                                                 )}
                                             </div>
-                                            <span className="chat-contact-name">{c.char.name}</span>
+                                            <span className="chat-contact-name">{c.nickname || c.char.name}</span>
                                         </div>
                                     );
                                 })}
                             </div>
+                        )}
+                        {blockedCount > 0 && (
+                            <p className="ts-12 text-[var(--c-icon)] text-center m-0">对消灭防止：同一个人的两条世界线不能在同一个群</p>
                         )}
                         {selectedIds.size >= 2 && (
                             <button
@@ -108,7 +119,7 @@ export function GroupCreateModal({ onClose, onCreate }: GroupCreateModalProps) {
                                             <ChatFallbackAvatar />
                                         )}
                                     </div>
-                                    <span className="chat-contact-name">{c.name}</span>
+                                    <span className="chat-contact-name">{contacts.find(contact => contact.characterId === c.id)?.nickname || c.name}</span>
                                 </div>
                             ))}
                         </div>
