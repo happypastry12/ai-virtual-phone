@@ -30,6 +30,7 @@ import { loadChatOfflineProjectionEntries } from "./chat-offline-storage";
 import { loadCheckPhoneProjectionEntries } from "./checkphone-storage";
 import { formatShoppingPaymentRequestHistory } from "./shopping-payment-request";
 import { loadCustomAppTimelineEntries } from "./custom-app-storage";
+import { loadFanEvents } from "./fan-events";
 import {
     canCharacterSeeMomentPost,
     getVisibleMomentCommentsForCharacter,
@@ -783,6 +784,26 @@ export function loadNativeTimeline(
             content: formatStoredPromptEventContent(customEntry.summary, {
                 label,
                 timestamp: customEntry.createdAt,
+                timeAware,
+                timestampOptions,
+            }),
+        });
+    }
+
+    // ── Built-in small features (主页 / 待機所 / 喫煙所 …) ──
+    for (const fanEvent of loadFanEvents(characterId, { afterTimestamp: options?.afterTimestamp })) {
+        entries.push({
+            id: fanEvent.id,
+            sourceApp: "custom_app",
+            sourceDetail: "custom_app_event",
+            authorType: "user",
+            timestamp: fanEvent.createdAt,
+            customAppId: `fan_${fanEvent.feature}`,
+            customAppName: fanEvent.label,
+            customAppLabel: fanEvent.label,
+            content: formatStoredPromptEventContent(`[${fanEvent.label}] ${fanEvent.summary}`, {
+                label: fanEvent.label,
+                timestamp: fanEvent.createdAt,
                 timeAware,
                 timestampOptions,
             }),

@@ -21,7 +21,8 @@ import remarkGfm from "remark-gfm";
 import remarkCjkFriendly from "remark-cjk-friendly";
 import remarkBreaks from "remark-breaks";
 import { createPortal } from "react-dom";
-import { Blocks, Eye, Maximize2, ReceiptText, Smartphone } from "lucide-react";
+import { Archive, Blocks, Cake, Eye, Gamepad2, Ghost, Globe, Maximize2, Monitor, Moon, ReceiptText, Shirt, Smartphone, Sparkles } from "lucide-react";
+import { openAppWith } from "@/lib/app-launch";
 import { retryChatGeneratedImage } from "@/lib/generated-image-retry";
 import { hasCharacterReferenceImage } from "@/lib/image-generation-service";
 import { GeneratedImageErrorDialog } from "./generated-image-error-dialog";
@@ -102,6 +103,8 @@ export const MessageBubble = memo(function MessageBubble({ msg, onUpdate, charNa
             return <GroupInviteBubble msg={msg} inviterName={msg.senderName || charName} />;
         case "phone_peek":
             return <PhonePeekBubble msg={msg} charName={charName} />;
+        case "fan_card":
+            return <FanCardBubble msg={msg} />;
         case "payment_request":
             return <PaymentRequestBubble msg={msg} charName={charName} userName={userName} onShowDetail={onShowDetail} />;
         case "app_card":
@@ -1174,6 +1177,46 @@ function PhonePeekBubble({ msg, charName }: { msg: ChatMessage; charName?: strin
                 <div className="chat-phone-peek-content" onClick={e => e.stopPropagation()}>{d.phonePeekSections}</div>
             )}
             <div className="chat-contact-card-footer">{open ? "收起" : (handed ? "看看给了TA什么" : "看看TA看到了什么")}</div>
+        </div>
+    );
+}
+
+// ── 小功能卡片（fan_card）：主页更新、待機所战绩、回忆仓库新物品…… ─────────────────
+
+const FAN_CARD_ICONS: Record<string, React.ReactNode> = {
+    homepage: <Globe size={20} strokeWidth={1.75} />,
+    standby: <Gamepad2 size={20} strokeWidth={1.75} />,
+    smoking: <Moon size={20} strokeWidth={1.75} />,
+    storage: <Archive size={20} strokeWidth={1.75} />,
+    birthday: <Cake size={20} strokeWidth={1.75} />,
+    pcpeek: <Monitor size={20} strokeWidth={1.75} />,
+    worldline: <Sparkles size={20} strokeWidth={1.75} />,
+    wardrobe: <Shirt size={20} strokeWidth={1.75} />,
+    prank: <Ghost size={20} strokeWidth={1.75} />,
+};
+
+function FanCardBubble({ msg }: { msg: ChatMessage }) {
+    const d = msg.mediaData;
+    const feature = d?.fanFeature || "";
+    const canOpen = Boolean(d?.fanAppId);
+    return (
+        <div
+            className="chat-contact-card chat-fan-card"
+            data-feature={feature || undefined}
+            onClick={e => {
+                e.stopPropagation();
+                if (d?.fanAppId) openAppWith(d.fanAppId, d.fanLaunch);
+            }}
+            role={canOpen ? "button" : undefined}
+        >
+            <div className="chat-fan-card-head">
+                <span className="chat-fan-card-icon" aria-hidden="true">{FAN_CARD_ICONS[feature] ?? <Sparkles size={20} strokeWidth={1.75} />}</span>
+                <div className="chat-fan-card-titles">
+                    <div className="chat-fan-card-title">{d?.fanTitle || d?.label || "卡片"}</div>
+                    {d?.fanBody && <div className="chat-fan-card-body">{d.fanBody}</div>}
+                </div>
+            </div>
+            {canOpen && <div className="chat-contact-card-footer">{d?.fanFooter || "打开看看"}</div>}
         </div>
     );
 }
