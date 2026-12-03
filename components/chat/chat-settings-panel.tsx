@@ -44,7 +44,7 @@ import { downloadFile } from "@/lib/download-utils";
 import { getSchemes, saveScheme, deleteScheme, type CSSScheme } from "@/lib/css-scheme-storage";
 import { CustomStatusFrame } from "@/components/chat/custom-status-frame";
 import { KeyboardAutoSendDebounceItem } from "@/components/chat/keyboard-auto-send-debounce-item";
-import { ChevronRight, Image as ImageIcon, Video, Mic, UserMinus, UserPlus, Users, Pin, MessageSquare, Search, AlertCircle, Code, Laptop, Trash2, Smile, Sparkles, X, Play, Upload, Download, Save, FolderOpen, MessagesSquare, Clock, Repeat, type LucideIcon } from "lucide-react";
+import { ChevronRight, Image as ImageIcon, Video, Mic, UserMinus, UserPlus, Users, Pin, MessageSquare, Search, AlertCircle, Code, Laptop, Trash2, Smile, Sparkles, X, Play, Upload, Download, Save, FolderOpen, MessagesSquare, Clock, Repeat, Ghost, type LucideIcon } from "lucide-react";
 import {
     formatIdleMinutesLabel,
     GROUP_AUTO_CHAT_IDLE_OPTIONS,
@@ -189,6 +189,8 @@ import { ChatFallbackAvatar } from "./chat-fallback-avatar";
 import { MessageBubble, isStandaloneHtmlPreviewContent } from "./message-bubble";
 import { ScreenEffectSettingsModal } from "./screen-effect-settings-modal";
 import { isWorldlineConflict } from "@/lib/worldline/worldline-storage";
+import { sendPrank } from "@/lib/prank/prank-engine";
+import { PRANK_FREQUENCY_LABELS, loadPrankFrequency, savePrankFrequency, type PrankFrequency } from "@/lib/prank/prank-storage";
 
 type ChatSettingsPanelProps = {
     session: ChatSession;
@@ -429,6 +431,20 @@ export function ChatSettingsPanel({
     const [showSearch, setShowSearch] = useState(false);
     // TA 的电脑：翻看角色云端电脑（连接了角色电脑才显示入口）
     const [showComputer, setShowComputer] = useState(false);
+    // ムフフ链接：频率 + 「现在就发一个」
+    const [prankFrequency, setPrankFrequency] = useState<PrankFrequency>(() => (session.isGroup ? "off" : loadPrankFrequency(session.contactId)));
+    const [prankStatus, setPrankStatus] = useState<"idle" | "busy" | "skipped" | "error">("idle");
+    const sendPrankNow = async () => {
+        if (prankStatus === "busy" || session.isGroup) return;
+        setPrankStatus("busy");
+        try {
+            const record = await sendPrank(session.contactId);
+            setPrankStatus(record ? "idle" : "skipped");
+            if (record) onClose();
+        } catch {
+            setPrankStatus("error");
+        }
+    };
     const [searchQuery, setSearchQuery] = useState("");
     const [submittedSearchQuery, setSubmittedSearchQuery] = useState("");
     const [searchHistoryMessages, setSearchHistoryMessages] = useState<ChatMessage[]>([]);
@@ -864,6 +880,43 @@ export function ChatSettingsPanel({
                         <div className="menu-label-group"><span className="menu-label">查找聊天记录</span></div>
                         <div className="menu-right"><ChevronRight size={16} /></div>
                     </button>
+                    {!session.isGroup && (
+                        <div className="menu-item">
+                            <ChatInfoIcon icon={Ghost} color={BINDING_ACCENTS.preset} />
+                            <div className="menu-label-group">
+                                <span className="menu-label">ムフフ链接</span>
+                                <span className="menu-desc">TA 偶尔丢来一个可疑链接，点开是整人弹窗（只有文字和动画）</span>
+                            </div>
+                            <div className="menu-right">
+                                <select
+                                    className="text-right border-none outline-none ts-13 text-[var(--c-text)] bg-transparent"
+                                    value={prankFrequency}
+                                    aria-label="ムフフ链接的频率"
+                                    onChange={e => {
+                                        const next = e.target.value as PrankFrequency;
+                                        savePrankFrequency(session.contactId, next);
+                                        setPrankFrequency(next);
+                                    }}
+                                >
+                                    {(Object.keys(PRANK_FREQUENCY_LABELS) as PrankFrequency[]).map(key => (
+                                        <option key={key} value={key}>{PRANK_FREQUENCY_LABELS[key]}</option>
+                                    ))}
+                                </select>
+                            </div>
+                        </div>
+                    )}
+                    {!session.isGroup && (
+                        <button className="menu-item" onClick={() => void sendPrankNow()} disabled={prankStatus === "busy"}>
+                            <ChatInfoIcon icon={Sparkles} color={BINDING_ACCENTS.voice} />
+                            <div className="menu-label-group">
+                                <span className="menu-label">{prankStatus === "busy" ? "TA 在想坏主意……" : "现在就让 TA 发一个"}</span>
+                                <span className="menu-desc">
+                                    {prankStatus === "skipped" ? "TA 说这种恶作剧做不出来" : prankStatus === "error" ? "没发成，再试一次？" : "会调用一次模型"}
+                                </span>
+                            </div>
+                            <div className="menu-right"><ChevronRight size={16} /></div>
+                        </button>
+                    )}
                     {!session.isGroup && isAgentComputerConfigured() && (
                         <button className="menu-item" onClick={() => setShowComputer(true)}>
                             <ChatInfoIcon icon={Laptop} color={BINDING_ACCENTS.memory} />

@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef, useMemo, memo } from "react";
 import { findCustomStickerByName, resolveCustomStickerUrl } from "@/lib/custom-sticker-storage";
 import { isMediaStoreRef, loadMediaObjectUrl } from "@/lib/media-cache-storage";
+import { PRANK_OPEN_EVENT, PRANK_UPDATED_EVENT, findPrank } from "@/lib/prank/prank-storage";
 import { getChatImageFromIndexedDB } from "@/lib/chat-asset-storage";
 import { ChatMessage, createOrGetSession, loadChatSessions, updateMessageMediaStatus, updateMessageMediaData } from "@/lib/chat-storage";
 import { resolveContactCard } from "@/lib/contact-card";
@@ -1223,9 +1224,40 @@ function FanCardImage({ src }: { src: string }) {
     );
 }
 
+/** ムフフ链接：看起来很可疑的链接卡片，点开是整人弹窗 */
+function PrankLinkCard({ msg }: { msg: ChatMessage }) {
+    const d = msg.mediaData;
+    const prankId = d?.fanLaunch?.prankId;
+    const [opened, setOpened] = useState(() => Boolean(prankId && findPrank(prankId)?.openedAt));
+    useEffect(() => {
+        const sync = () => setOpened(Boolean(prankId && findPrank(prankId)?.openedAt));
+        window.addEventListener(PRANK_UPDATED_EVENT, sync);
+        return () => window.removeEventListener(PRANK_UPDATED_EVENT, sync);
+    }, [prankId]);
+    return (
+        <div
+            className="chat-contact-card chat-prank-card"
+            data-opened={opened || undefined}
+            role="button"
+            onClick={e => {
+                e.stopPropagation();
+                if (prankId) window.dispatchEvent(new CustomEvent(PRANK_OPEN_EVENT, { detail: { prankId } }));
+            }}
+        >
+            <div className="chat-prank-thumb"><span>{opened ? "已中招" : "点开查看"}</span></div>
+            <div className="chat-prank-text">
+                <b>{d?.fanTitle || "？？？"}</b>
+                {d?.fanBody && <em>{d.fanBody}</em>}
+                {d?.fanFooter && <small>{d.fanFooter}</small>}
+            </div>
+        </div>
+    );
+}
+
 function FanCardBubble({ msg }: { msg: ChatMessage }) {
     const d = msg.mediaData;
     const feature = d?.fanFeature || "";
+    if (feature === "prank") return <PrankLinkCard msg={msg} />;
     const canOpen = Boolean(d?.fanAppId);
     return (
         <div
