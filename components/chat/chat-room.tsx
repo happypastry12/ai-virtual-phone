@@ -58,7 +58,7 @@ import { PhonePeekModal } from "@/components/chat/phone-peek-modal";
 import { ChatSceneBanner, ChatSceneEndingView, ChatScenePicker } from "@/components/chat/chat-scene";
 import { CHAT_SCENES, CHAT_SCENE_PICKER_EVENT, CHAT_SCENE_UPDATED_EVENT, clearChatSceneEnding, consumeChatScenePickerRequest, getActiveChatScene, getChatSceneEnding, type ActiveChatScene, type ChatSceneEnding } from "@/lib/chat-scene";
 import { beginChatScene, endChatScene, keepChatSceneNote, runChatSceneNote } from "@/lib/chat-scene-engine";
-import { CHAT_JUMP_EVENT, consumeChatJump, openAppWith } from "@/lib/app-launch";
+import { CHAT_JUMP_EVENT, consumeChatJump, openAppWith, peekChatJump } from "@/lib/app-launch";
 import { collectChatMessageToYume } from "@/lib/yume/yume-engine";
 import { setDebugChatState } from "@/lib/debug-store";
 import { SessionCustomCSS } from "@/components/ui/session-custom-css";
@@ -5437,8 +5437,12 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
     // 回忆仓库「跳到当时的聊天」：打开聊天后定位到那条消息
     useEffect(() => {
         const timers: number[] = [];
-        const pending = consumeChatJump(session.id);
-        if (pending) timers.push(window.setTimeout(() => jumpToStoredMessage(pending), 700));
+        if (peekChatJump(session.id)) {
+            timers.push(window.setTimeout(() => {
+                const pending = consumeChatJump(session.id);
+                if (pending) jumpToStoredMessage(pending);
+            }, 700));
+        }
         const onJump = (event: Event) => {
             const detail = (event as CustomEvent<{ sessionId?: string; messageId?: string }>).detail;
             if (detail?.sessionId !== session.id || !detail.messageId) return;

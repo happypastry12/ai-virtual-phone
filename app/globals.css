@@ -30,6 +30,7 @@
 @import "../styles/chat-scene.css";
 @import "../styles/yume.css";
 @import "../styles/pcpeek.css";
+@import "../styles/birthday.css";
 
 @theme {
   /* 间距 (4px 基准) */

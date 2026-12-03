@@ -34,7 +34,8 @@ export type HomepageField = {
 export type HomepagePost = {
     id: string;
     number: number;
-    authorType: "user" | "character";
+    /** guest：陌生人（比如生日事件里的可疑留言） */
+    authorType: "user" | "character" | "guest";
     /** 角色 id；用户留言时为空 */
     authorId?: string;
     authorName: string;

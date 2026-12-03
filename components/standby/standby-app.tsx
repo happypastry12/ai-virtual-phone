@@ -3,6 +3,7 @@
 import { BookOpen, ChevronLeft, ChevronRight, Loader2, RefreshCw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { consumeAppLaunchParams } from "@/lib/app-launch";
+import { notifyBirthdayProgress } from "@/lib/birthday/birthday-engine";
 import { loadCharacters } from "@/lib/character-storage";
 import { resolveTaskUserName } from "@/lib/character-task";
 import type { Character } from "@/lib/character-types";
@@ -121,6 +122,7 @@ export function StandbyApp({ onClose, onNotice }: Props) {
     const [showRules, setShowRules] = useState(false);
     const [showInfos, setShowInfos] = useState(false);
     const [roundNo, setRoundNo] = useState(0);
+    const [birthdayClue, setBirthdayClue] = useState("");
 
     /** 按键判定用的阶段：「！」真正画出来以后才切到 go */
     const armedRef = useRef<Phase>("ready");
@@ -167,6 +169,7 @@ export function StandbyApp({ onClose, onNotice }: Props) {
         setInfo(null);
         setRematchHint("");
         setBragged(false);
+        setBirthdayClue("");
         setError("");
     }, [clearTimers]);
 
@@ -215,6 +218,8 @@ export function StandbyApp({ onClose, onNotice }: Props) {
         const saved = finishStandbyRound(current.characterId, result);
         const variants = new Map(current.variants.map(variant => [variant.id, variant]));
         if (result.win) {
+            const progressed = notifyBirthdayProgress(current.characterId, "standby");
+            if (progressed) setBirthdayClue(progressed.script.standby.line);
             const loser = result.runnerUpId ? variants.get(result.runnerUpId) : undefined;
             setSay({ speakerId: loser?.id ?? null, text: loser?.lose || "……約束だし、一つだけ教えるよ。" });
             const rematchVariant = saved?.rematch && !current.rematch ? variants.get(saved.rematch.variantId) : undefined;
@@ -554,6 +559,7 @@ export function StandbyApp({ onClose, onNotice }: Props) {
                             {outcome.win && outcome.mercy && <span>🤫 其实有人偷偷放水了</span>}
                             {!outcome.win && settings.mercy && record.streak >= 5 && <span>🤫 下一局有人打算放水</span>}
                             {rematchHint && <span>{rematchHint}</span>}
+                            {outcome.win && birthdayClue && <span>🎂 生日事件的线索：{birthdayClue}</span>}
                         </div>
                     </>
                 )}

@@ -40,6 +40,7 @@ import {
   Monitor
 } from "lucide-react";
 import { PcPeek } from "@/components/pcpeek/pc-peek";
+import { consumeAppLaunchParams } from "@/lib/app-launch";
 import { PageShell } from "@/components/ui/page-shell";
 import { ConfirmDialog, Toggle } from "@/components/ui";
 import { CheckPhoneDebugErrorCard } from "@/components/checkphone/checkphone-debug-error-card";
@@ -347,9 +348,23 @@ export function CheckPhoneApp({ onClose }: CheckPhoneAppProps) {
   const [historyGroups, setHistoryGroups] = useState<{ characterId: string; name: string; entries: CheckPhoneProjectionEntry[] }[]>([]);
   const [confirmClearHistoryCharId, setConfirmClearHistoryCharId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  // PC拝見：同一个角色的电脑
-  const [pcPeekOpen, setPcPeekOpen] = useState(false);
-  useEffect(() => { setPcPeekOpen(false); }, [activeCharId]);
+  // PC拝見：记下是给哪个角色开的电脑；换了角色自然就关上（从生日事件等地方打开时直接进电脑）
+  const [pcPeekFor, setPcPeekFor] = useState<string | null>(null);
+  const pcPeekOpen = pcPeekFor !== null && pcPeekFor === activeCharId;
+  useEffect(() => {
+    const apply = () => {
+      const launch = consumeAppLaunchParams("checkphone");
+      if (!launch?.characterId) return;
+      setActiveCharId(launch.characterId);
+      setPcPeekFor(launch.pc === "1" ? launch.characterId : null);
+    };
+    apply();
+    const onLaunch = (event: Event) => {
+      if ((event as CustomEvent).detail?.appId === "checkphone") apply();
+    };
+    window.addEventListener("app-launch-params", onLaunch);
+    return () => window.removeEventListener("app-launch-params", onLaunch);
+  }, []);
   const [promptEditorOpen, setPromptEditorOpen] = useState(false);
   const [promptDraft, setPromptDraft] = useState(DEFAULT_CHECKPHONE_BILINGUAL_PROMPT);
   const [checkPhoneSettings, setCheckPhoneSettings] = useState<CheckPhoneSettings>({
@@ -581,7 +596,7 @@ export function CheckPhoneApp({ onClose }: CheckPhoneAppProps) {
       <div className="cp-fullscreen-simulator">
         {pcPeekOpen && (
           <div className="cp-pcpeek-layer">
-            <PcPeek characterId={activeCharacter.id} onClose={() => setPcPeekOpen(false)} />
+            <PcPeek characterId={activeCharacter.id} onClose={() => setPcPeekFor(null)} />
           </div>
         )}
         <div className={`cp-fullscreen-inner ${!manifest ? "is-empty" : ""}`}>
@@ -645,7 +660,7 @@ export function CheckPhoneApp({ onClose }: CheckPhoneAppProps) {
               </div>
 
               <div className="cp-floating-actions">
-                <button className="cp-float-refresh cp-float-pc" onClick={() => setPcPeekOpen(true)} aria-label="偷看TA的电脑" title="PC拝見">
+                <button className="cp-float-refresh cp-float-pc" onClick={() => setPcPeekFor(activeCharacter.id)} aria-label="偷看TA的电脑" title="PC拝見">
                   <Monitor size={18} strokeWidth={2.25} />
                 </button>
                 <button className="cp-float-refresh" onClick={handleGenerate} aria-label="Refresh Signal" disabled={!!activeState?.loading}>

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { consumeAppLaunchParams, openAppWith } from "@/lib/app-launch";
 import { CHAT_SCENES, requestChatScenePicker } from "@/lib/chat-scene";
 import { isLikelySmoker } from "@/lib/chat-scene-engine";
+import { injectBirthdayBbs, notifyBirthdayProgress } from "@/lib/birthday/birthday-engine";
 import { findDirectSession } from "@/lib/fan-card";
 import { loadCharacters } from "@/lib/character-storage";
 import type { Character } from "@/lib/character-types";
@@ -159,8 +160,16 @@ export function HomepageApp({ onClose, onNotice }: Props) {
         }
     }, [onNotice, refresh]);
 
+    // 生日事件：看了掲示板上的可疑留言就算查过了
+    useEffect(() => {
+        if (view !== "bbs" || !currentId) return;
+        const progressed = notifyBirthdayProgress(currentId, "bbs");
+        if (progressed) onNotice?.(`🎂 找到线索了：${progressed.script.bbs.found}`);
+    }, [view, currentId, onNotice]);
+
     const handleCreate = (characterId: string) => run(`create:${characterId}`, async () => {
         await createHomepage(characterId);
+        injectBirthdayBbs(characterId);
         openPage(characterId, "top");
     }, "主页开好了");
 

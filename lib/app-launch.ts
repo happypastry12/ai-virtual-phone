@@ -35,6 +35,12 @@ export function openChatAt(sessionId: string, messageId?: string): void {
     if (messageId) window.dispatchEvent(new CustomEvent(CHAT_JUMP_EVENT, { detail: { sessionId, messageId } }));
 }
 
+/** 只看不取（开发模式下 effect 会跑两遍，真正跳转时再取走）。 */
+export function peekChatJump(sessionId: string): string | null {
+    if (!pendingJump || pendingJump.sessionId !== sessionId || Date.now() - pendingJump.at > 8000) return null;
+    return pendingJump.messageId;
+}
+
 /** 聊天页挂载时取走（几秒内有效）。 */
 export function consumeChatJump(sessionId: string): string | null {
     if (!pendingJump || pendingJump.sessionId !== sessionId || Date.now() - pendingJump.at > 8000) return null;

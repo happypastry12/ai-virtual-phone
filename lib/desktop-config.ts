@@ -32,7 +32,8 @@ export type IconId =
   | "mixology"
   | "homepage"
   | "standby"
-  | "yume";
+  | "yume"
+  | "birthday";
 
 // 桌面文件夹：以 folder: 前缀的 id 伪装成图标占一个格子参与拖拽/换页，
 // 内容（名字 + 成员图标）另存 DesktopFolderMap。文件夹不允许进 dock。
@@ -72,7 +73,7 @@ export const PAGE_2_DEFAULT: IconId[] = [
 ];
 
 // 第三页默认图标：右半边 2×2 排布（左半边留给日历组件），位置见 createDefaultDesktopIconLayout
-export const PAGE_3_DEFAULT: IconId[] = ["worldbuilder", "qa", "resource_hub", "realitybridge", "mixology", "homepage", "standby", "yume"];
+export const PAGE_3_DEFAULT: IconId[] = ["worldbuilder", "qa", "resource_hub", "realitybridge", "mixology", "homepage", "standby", "yume", "birthday"];
 
 export const DOCK_DEFAULT: IconId[] = ["settings", "theme", "resources", "characters"];
 
@@ -131,4 +132,5 @@ export const ICONS: Record<IconId, IconMeta> = {
   homepage: { id: "homepage", label: "主页", tone: "var(--c-icon-blue)", placeholder: false },
   standby: { id: "standby", label: "待機所", tone: "var(--c-icon-violet)", placeholder: false },
   yume: { id: "yume", label: "夢の跡", tone: "var(--c-icon-lilac)", placeholder: false },
+  birthday: { id: "birthday", label: "生日事件", tone: "var(--c-icon-rose)", placeholder: false },
 };

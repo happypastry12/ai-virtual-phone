@@ -3,11 +3,12 @@
 import { ChevronLeft, Loader2, RotateCw, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { openChatAt } from "@/lib/app-launch";
+import { applyBirthdayPcInjection, notifyBirthdayProgress } from "@/lib/birthday/birthday-engine";
 import { findCharacter } from "@/lib/character-task";
 import { getZonedWallClockDate } from "@/lib/character-time";
 import { loadChatMessages } from "@/lib/chat-storage";
 import { getPcPeekStatus, preparePcSnapshot, reportPcPeekCaught, type PcCaughtResult } from "@/lib/pcpeek/pcpeek-engine";
-import { countPcSnapshot, loadPcPeekLog, loadPcSnapshot, recordPcPeek, type PcFile, type PcFileKind, type PcSnapshot } from "@/lib/pcpeek/pcpeek-storage";
+import { countPcSnapshot, loadPcPeekLog, loadPcSnapshot, recordPcPeek, savePcSnapshot, type PcFile, type PcFileKind, type PcSnapshot } from "@/lib/pcpeek/pcpeek-storage";
 import { PcWallpaper } from "./pc-wallpaper";
 
 type Stage = "intro" | "loading" | "desktop";
@@ -115,6 +116,7 @@ export function PcPeek({ characterId, onClose }: Props) {
     const [danger, setDanger] = useState(0);
     const [caught, setCaught] = useState<(PcCaughtResult & { trapName?: string }) | null>(null);
     const [lineText, setLineText] = useState("");
+    const [eventNote, setEventNote] = useState("");
     const [now, setNow] = useState(() => new Date());
     const rootRef = useRef<HTMLDivElement | null>(null);
     const dangerRef = useRef(0);
@@ -185,7 +187,10 @@ export function PcPeek({ characterId, onClose }: Props) {
         setError("");
         setExitNote("");
         try {
-            const next = await preparePcSnapshot(characterId);
+            const prepared = await preparePcSnapshot(characterId);
+            // 生日事件进行中：桌面上多一个线索文件
+            const injected = applyBirthdayPcInjection(prepared);
+            const next = injected === prepared ? prepared : savePcSnapshot(injected);
             setSnapshot(next);
             dangerRef.current = 0;
             seenRef.current = [];
@@ -225,6 +230,13 @@ export function PcPeek({ characterId, onClose }: Props) {
         if (file.trap) {
             window.setTimeout(() => triggerCaught(file.name), 900);
             return;
+        }
+        if (file.id.startsWith("event_")) {
+            const progressed = notifyBirthdayProgress(characterId, "pc");
+            if (progressed) {
+                setEventNote(`🎂 找到线索了：${progressed.script.pc.found}`);
+                window.setTimeout(() => setEventNote(""), 5000);
+            }
         }
         bumpDanger(Math.max(4, status.risk / 3));
     };
@@ -383,6 +395,7 @@ export function PcPeek({ characterId, onClose }: Props) {
                         </div>
                     ))}
                 </div>
+                {eventNote && <div className="pc-event-note">{eventNote}</div>}
                 {caught && (
                     <div className="pc-line-banner">
                         <span className="pc-line-logo">LINE</span>

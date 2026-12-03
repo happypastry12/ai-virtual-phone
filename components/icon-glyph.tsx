@@ -42,6 +42,7 @@ import {
   mdiWeb,
   mdiBroadcast,
   mdiTreasureChest,
+  mdiCakeVariant,
   mdiStorefrontOutline,
 } from "@mdi/js";
 
@@ -73,6 +74,7 @@ const MDI_PATHS: Record<IconId, string> = {
   homepage: mdiWeb,
   standby: mdiBroadcast,
   yume: mdiTreasureChest,
+  birthday: mdiCakeVariant,
   vnplay: mdiPlayCircle,
   vnchapters: mdiBookmark,
   moments: mdiCamera,

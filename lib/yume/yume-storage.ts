@@ -13,7 +13,7 @@ export const YUME_SLOT_COUNT = YUME_SHELF_SLOTS + YUME_FLOOR_COLS * YUME_FLOOR_R
 /** 自动摆放时的顺序：从中间往外，架子穿插其中 */
 const PLACE_ORDER = [12, 1, 9, 16, 2, 6, 19, 14, 0, 11, 21, 7, 3, 17, 13, 4, 22, 8, 18, 10, 23, 5, 20, 15];
 
-export type YumeSourceKind = "chat" | "standby" | "scene" | "homepage" | "milestone";
+export type YumeSourceKind = "chat" | "standby" | "scene" | "homepage" | "milestone" | "birthday";
 
 export type YumeItem = {
     id: string;

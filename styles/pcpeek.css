@@ -357,3 +357,18 @@
   cursor: pointer;
 }
 .pc-caught button.primary { background: #8c4664; color: #fff; }
+
+.pc-event-note {
+  position: absolute;
+  left: 50%;
+  bottom: 56px;
+  z-index: 45;
+  max-width: 80%;
+  padding: 8px 14px;
+  border-radius: 14px;
+  background: rgba(140, 70, 100, 0.94);
+  color: #fff;
+  font-size: 13px;
+  transform: translateX(-50%);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
