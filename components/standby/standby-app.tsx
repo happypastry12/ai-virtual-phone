@@ -9,6 +9,7 @@ import { resolveTaskUserName } from "@/lib/character-task";
 import type { Character } from "@/lib/character-types";
 import {
     bragStandbyWin,
+    STANDBY_CHAMPION_WINS,
     finishStandbyRound,
     planStandbyRound,
     requestStandbyInfo,
@@ -217,6 +218,7 @@ export function StandbyApp({ onClose, onNotice }: Props) {
         armedRef.current = "result";
         const result = resolveStandbyRound(current, plan, press, userName);
         const saved = finishStandbyRound(current.characterId, result);
+        if (result.win && saved?.wins === STANDBY_CHAMPION_WINS) onNotice?.("解锁新衣装「待機所チャンピオン」，去衣装柜看看");
         const variants = new Map(current.variants.map(variant => [variant.id, variant]));
         if (result.win) {
             const progressed = notifyBirthdayProgress(current.characterId, "standby");

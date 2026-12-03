@@ -281,7 +281,7 @@ export function BirthdayApp({ onClose, onNotice }: Props) {
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img src={pixelEmoji(event.script.item.emoji, 16)} alt="" />
                             <b>{event.script.outfit ? `新衣装「${event.script.outfit.name}」` : event.script.item.name}</b>
-                            <small>{event.script.outfit ? "立绘可以在衣装柜上传" : event.script.item.reveal}</small>
+                            <small>{event.script.outfit ? "立绘可以在衣装柜上传，还能拍绿幕照" : event.script.item.reveal}</small>
                         </div>
                         <div className="bd-card-paper">
                             <small>BIRTHDAY CARD</small>
@@ -296,6 +296,9 @@ export function BirthdayApp({ onClose, onNotice }: Props) {
                     </div>
                     <button type="button" className="bd-gold" onClick={() => downloadCard(event.card?.text ?? "", name, `${event.year} ${event.script.title}`)}>保存生日卡</button>
                     <button type="button" className="bd-dark" onClick={() => openAppWith("yume", { characterId: character.id, ...(cardItemId ? { itemId: cardItemId } : {}) })}>去回忆仓库看看</button>
+                    {event.script.outfit && (
+                        <button type="button" className="bd-dark" onClick={() => openAppWith("wardrobe", { characterId: character.id, ...(event.rewards?.outfitId ? { outfitId: event.rewards.outfitId } : {}) })}>去衣装柜看看</button>
+                    )}
                 </main>
             </section>
         );

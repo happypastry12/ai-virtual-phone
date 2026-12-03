@@ -20,6 +20,8 @@ export type FanCardInput = {
     followUp?: boolean;
     /** 卡片算谁发的：默认角色 */
     role?: "assistant" | "user";
+    /** 配图（比如衣装柜里用户上传的立绘） */
+    image?: string;
 };
 
 /** 角色的一对一私聊；没加好友时返回 null（不替用户建会话）。 */
@@ -46,6 +48,7 @@ export async function postFanCard(input: FanCardInput): Promise<ChatMessage | nu
             fanFooter: input.footer,
             fanAppId: input.appId,
             fanLaunch: input.launch,
+            ...(input.image ? { fanImage: input.image } : {}),
         },
     });
     if (typeof window !== "undefined") {

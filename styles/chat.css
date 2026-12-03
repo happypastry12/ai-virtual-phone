@@ -6807,6 +6807,25 @@
 .chat-fan-card[data-feature="wardrobe"] .chat-fan-card-icon { background: linear-gradient(135deg, #6e4429, #b07a4c); }
 .chat-fan-card[data-feature="prank"] .chat-fan-card-icon { background: linear-gradient(135deg, #e2504c, #ff8ad8); }
 
+/* 配图（衣装柜立绘）：上半部分是照片 */
+.chat-fan-card-photo {
+  margin: 8px 8px 0;
+  aspect-ratio: 3 / 4;
+  border-radius: 12px;
+  overflow: hidden;
+  background: linear-gradient(180deg, #f3e7ee, #e3cfda);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.chat-fan-card-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: 50% 100%;
+  display: block;
+}
+
 .chat-fan-card-titles {
   flex: 1;
   min-width: 0;

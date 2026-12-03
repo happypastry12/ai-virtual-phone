@@ -18,6 +18,7 @@ import {
 import { postFanCard } from "../fan-card";
 import { recordFanEvent } from "../fan-events";
 import { addYumeKeepsake } from "../yume/yume-engine";
+import { unlockOutfit } from "../wardrobe/wardrobe-storage";
 import {
     STANDBY_SPEEDS,
     emptyStandbyRecord,
@@ -273,6 +274,9 @@ export function resolveStandbyRound(
 const SESSION_GAP_MS = 30 * 60_000;
 
 /** 结算一局：战绩、反应时间、短期记忆里的汇总（一次进待機所只占一条），赢了可能约再战。 */
+/** 待機所累计赢这么多次，衣装柜里解锁一套衣装 */
+export const STANDBY_CHAMPION_WINS = 10;
+
 export function finishStandbyRound(characterId: string, outcome: StandbyOutcome): StandbyRecord | null {
     const userName = resolveTaskUserName(characterId);
     const settings = loadStandbySettings();
@@ -329,6 +333,16 @@ export function finishStandbyRound(characterId: string, outcome: StandbyOutcome)
             sourceAt: day.toISOString(),
             quote: outcome.userMs !== null ? `${formatSeconds(outcome.userMs)} 秒で ${outcome.beatIds.length} 人に勝った` : undefined,
             dedupeKey: "standby_first_win",
+        });
+    }
+    // 累计赢 10 次 → 衣装柜里解锁一套「待機所チャンピオン」（立绘由用户上传）
+    if (record && outcome.win && record.wins === STANDBY_CHAMPION_WINS) {
+        unlockOutfit({
+            characterId,
+            name: "待機所チャンピオン",
+            description: `配信待機所の${STANDBY_CHAMPION_WINS}勝記念。チャンピオンベルトを肩にかけている。`,
+            source: `配信待機所 ${STANDBY_CHAMPION_WINS} 胜`,
+            parts: [{ label: "ベルト", onLabel: "かける", offLabel: "はずす" }],
         });
     }
     return record;

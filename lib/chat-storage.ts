@@ -163,6 +163,7 @@ export type ChatMessage = {
         fanFooter?: string;            // 小功能卡片：底部按钮文字
         fanAppId?: string;             // 小功能卡片：点开要打开的桌面 App
         fanLaunch?: Record<string, string>; // 小功能卡片：打开 App 时带的参数（角色、页面……）
+        fanImage?: string;             // 小功能卡片：配图（衣装柜立绘等，media-store:// 或 data URL）
         senderName?: string;      // 转账发起人显示名（群聊）
         recipientId?: string;     // 转账收款人角色 ID
         recipientName?: string;   // 转账收款人显示名

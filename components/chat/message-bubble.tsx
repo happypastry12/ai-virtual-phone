@@ -1195,6 +1195,34 @@ const FAN_CARD_ICONS: Record<string, React.ReactNode> = {
     prank: <Ghost size={20} strokeWidth={1.75} />,
 };
 
+/** 卡片配图：衣装柜里用户上传的立绘存在媒体库里，要先取出来 */
+function FanCardImage({ src }: { src: string }) {
+    const [url, setUrl] = useState<string | null>(() => (isMediaStoreRef(src) ? null : src));
+    useEffect(() => {
+        if (!isMediaStoreRef(src)) {
+            setUrl(src);
+            return;
+        }
+        let alive = true;
+        let objectUrl: string | null = null;
+        loadMediaObjectUrl(src).then(next => {
+            objectUrl = next;
+            if (alive) setUrl(next);
+            else if (next) URL.revokeObjectURL(next);
+        }).catch(() => undefined);
+        return () => {
+            alive = false;
+            if (objectUrl) URL.revokeObjectURL(objectUrl);
+        };
+    }, [src]);
+    return (
+        <div className={`chat-fan-card-photo${url ? "" : " is-empty"}`}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            {url && <img src={url} alt="" draggable={false} />}
+        </div>
+    );
+}
+
 function FanCardBubble({ msg }: { msg: ChatMessage }) {
     const d = msg.mediaData;
     const feature = d?.fanFeature || "";
@@ -1209,6 +1237,7 @@ function FanCardBubble({ msg }: { msg: ChatMessage }) {
             }}
             role={canOpen ? "button" : undefined}
         >
+            {d?.fanImage && <FanCardImage src={d.fanImage} />}
             <div className="chat-fan-card-head">
                 <span className="chat-fan-card-icon" aria-hidden="true">{FAN_CARD_ICONS[feature] ?? <Sparkles size={20} strokeWidth={1.75} />}</span>
                 <div className="chat-fan-card-titles">

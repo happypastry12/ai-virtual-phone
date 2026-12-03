@@ -14,6 +14,7 @@ import { formatXiaohongshuShareForPrompt } from "./chat-share";
 import { stripStateAndInnerForPrompt } from "./prompt-sanitizer";
 import { formatPromptTimestamp, getPromptTimestampOptionsForTimeContext, resolvePromptTimeAware, type PromptTimestampOptions } from "./prompt-time";
 import { formatCharacterRelationsForPrompt } from "./character-world-storage";
+import { formatWearingForPrompt } from "./wardrobe/wardrobe-storage";
 import { buildCharacterTimeContext, buildGroupTimeContext, type CharacterTimeContext } from "./character-time";
 import { formatShoppingPaymentRequestHistory } from "./shopping-payment-request";
 import { buildGroupAdminBracketText } from "./group-admin";
@@ -412,8 +413,11 @@ function getMarkerContent(
     dwellingContext?: string,
 ): string | null {
     switch (identifier) {
-        case "charDescription":
-            return `You are ${character.name}.\n${character.persona}`;
+        case "charDescription": {
+            // 衣装柜里换上的衣装：今天穿什么，聊天、主页、回忆仓库都知道
+            const wearing = formatWearingForPrompt(character.id);
+            return `You are ${character.name}.\n${character.persona}${wearing ? `\n\n${wearing}` : ""}`;
+        }
         case "charPersonality":
             return character.personality?.trim() || null;
         case "personaDescription":
