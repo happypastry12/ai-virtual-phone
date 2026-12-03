@@ -327,6 +327,7 @@ export function HomepageApp({ onClose, onNotice }: Props) {
                         }}>
                             {CHAT_SCENES[isLikelySmoker(page.characterId) ? "smoking" : "veranda"].name}
                         </button>
+                        <button type="button" onClick={() => openAppWith("yume", { characterId: page.characterId })}>夢の跡</button>
                     </nav>
                     <div className="hp-log">
                         <h4>■ {labels.log}</h4>

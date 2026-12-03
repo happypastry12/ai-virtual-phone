@@ -28,6 +28,7 @@
 @import "../styles/homepage.css";
 @import "../styles/standby.css";
 @import "../styles/chat-scene.css";
+@import "../styles/yume.css";
 
 @theme {
   /* 间距 (4px 基准) */

@@ -14,6 +14,8 @@ export type ChatScenePace = "slow" | "normal";
 
 export type ChatSceneDef = {
     id: ChatSceneId;
+    /** 收进回忆仓库时默认的图标 */
+    keepsakeEmoji: string;
     name: string;
     subtitle: string;
     icon: string;
@@ -35,6 +37,7 @@ export type ChatSceneDef = {
 export const CHAT_SCENES: Record<ChatSceneId, ChatSceneDef> = {
     smoking: {
         id: "smoking",
+        keepsakeEmoji: "🚬",
         name: "喫煙所",
         subtitle: "壁に向かって、ぼそぼそと",
         icon: "🚬",
@@ -48,6 +51,7 @@ export const CHAT_SCENES: Record<ChatSceneId, ChatSceneDef> = {
     },
     veranda: {
         id: "veranda",
+        keepsakeEmoji: "🌙",
         name: "ベランダ",
         subtitle: "夜風と、遠くの電車の音",
         icon: "🌙",
@@ -61,6 +65,7 @@ export const CHAT_SCENES: Record<ChatSceneId, ChatSceneDef> = {
     },
     konbini: {
         id: "konbini",
+        keepsakeEmoji: "🥟",
         name: "コンビニ前",
         subtitle: "肉まん半分こ",
         icon: "🏪",
@@ -74,6 +79,7 @@ export const CHAT_SCENES: Record<ChatSceneId, ChatSceneDef> = {
     },
     lasttrain: {
         id: "lasttrain",
+        keepsakeEmoji: "🎫",
         name: "終電のホーム",
         subtitle: "あと7分で最終",
         icon: "🚉",
@@ -121,6 +127,8 @@ export type ChatSceneNote = {
     sceneId: ChatSceneId;
     line: string;
     topics: string[];
+    /** 这一晚留下的小东西（可以收进回忆仓库） */
+    keepsake?: { name: string; emoji: string };
     startedAt: string;
     at: string;
 };
@@ -142,6 +150,9 @@ export type ChatSceneEnding = {
     status: "loading" | "done" | "error";
     line?: string;
     topics?: string[];
+    keepsake?: { name: string; emoji: string };
+    /** 收进回忆仓库后的物品 id */
+    yumeItemId?: string;
     at?: string;
     error?: string;
 };

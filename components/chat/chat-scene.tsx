@@ -311,11 +311,15 @@ export function ChatSceneEndingView({
     ending,
     timeZone,
     onRetry,
+    onKeep,
+    onOpenKeepsake,
     onClose,
 }: {
     ending: ChatSceneEnding;
     timeZone?: string | null;
     onRetry: () => void;
+    onKeep: () => void;
+    onOpenKeepsake: () => void;
     onClose: () => void;
 }) {
     const def = CHAT_SCENES[ending.sceneId];
@@ -342,6 +346,12 @@ export function ChatSceneEndingView({
             )}
             <div className="chat-scene-ending-actions">
                 {ending.status === "error" && <button type="button" className="primary" onClick={onRetry}>再试一次</button>}
+                {ending.status === "done" && !ending.yumeItemId && (
+                    <button type="button" className="primary" onClick={onKeep}>收进回忆仓库</button>
+                )}
+                {ending.status === "done" && ending.yumeItemId && (
+                    <button type="button" className="kept" onClick={onOpenKeepsake}>已收进夢の跡：{ending.keepsake?.name ?? "这一晚"} ›</button>
+                )}
                 <button type="button" onClick={onClose}>回到 LINE</button>
             </div>
             {ending.status === "done" && <p className="chat-scene-ending-hint">这句话已经写进{ending.characterName}的记忆</p>}

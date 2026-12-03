@@ -22,3 +22,23 @@ export function openAppWith(appId: string, params?: Record<string, string>): voi
     // App 已经开着时不会重新挂载，单独广播一次让它切过去
     window.dispatchEvent(new CustomEvent("app-launch-params", { detail: { appId } }));
 }
+
+// ── 打开聊天并跳到某条消息（回忆仓库「跳到当时的聊天」） ─────────────
+
+export const CHAT_JUMP_EVENT = "chat-jump-to-message";
+let pendingJump: { sessionId: string; messageId: string; at: number } | null = null;
+
+export function openChatAt(sessionId: string, messageId?: string): void {
+    if (typeof window === "undefined") return;
+    if (messageId) pendingJump = { sessionId, messageId, at: Date.now() };
+    window.dispatchEvent(new CustomEvent("open-app", { detail: { appId: "chat", sessionId } }));
+    if (messageId) window.dispatchEvent(new CustomEvent(CHAT_JUMP_EVENT, { detail: { sessionId, messageId } }));
+}
+
+/** 聊天页挂载时取走（几秒内有效）。 */
+export function consumeChatJump(sessionId: string): string | null {
+    if (!pendingJump || pendingJump.sessionId !== sessionId || Date.now() - pendingJump.at > 8000) return null;
+    const { messageId } = pendingJump;
+    pendingJump = null;
+    return messageId;
+}

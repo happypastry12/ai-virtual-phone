@@ -270,6 +270,7 @@
   cursor: pointer;
 }
 .chat-scene-ending-actions button.primary { background: #8c4664; }
+.chat-scene-ending-actions button.kept { background: rgba(255, 211, 77, 0.16); color: #ffd98a; }
 .chat-scene-ending-hint { margin: 12px 0 0; color: #8f8580; font-size: 12px; }
 .chat-scene-ember {
   width: 10px;

@@ -22,6 +22,7 @@ import {
     type HomepagePost,
     type HomepageTheme,
 } from "./homepage-storage";
+import { addYumeKeepsake } from "../yume/yume-engine";
 
 const TAGS = ["homepage"];
 
@@ -273,6 +274,23 @@ export async function postToHomepageBbs(characterId: string, input: { authorName
             label: "主页",
             summary: `${userName}在你的主页「${current.title}」掲示板留言：「${post.body}」${reply ? `；你回复：「${reply}」` : ""}`,
         });
+        // 报告踩到キリ番 → 回忆仓库里多一座奖杯
+        const kiriban = post.body.match(/キリ番\s*(\d{2,})/);
+        if (kiriban) {
+            const day = new Date();
+            addYumeKeepsake({
+                characterId,
+                name: `キリ番${kiriban[1]}のトロフィー`,
+                emoji: "🏆",
+                category: "moment",
+                description: reply || "キリ番、おめでとう。",
+                sourceKind: "homepage",
+                sourceLabel: `${day.getMonth() + 1}/${day.getDate()} ${current.title}`,
+                sourceAt: post.createdAt,
+                quote: `${userName}：${post.body}`,
+                dedupeKey: `kiriban_${kiriban[1]}`,
+            });
+        }
         return saved;
     } catch (error) {
         updateHomepage(characterId, page => ({

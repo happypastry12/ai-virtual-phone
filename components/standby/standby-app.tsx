@@ -549,6 +549,8 @@ export function StandbyApp({ onClose, onNotice }: Props) {
                         <div className="sb-memo">
                             <span>🏆 今日 {record.dayWins} 胜 {record.dayLosses} 败</span>
                             {info && <span>🧠 已写进{owner?.name ?? " TA "}的记忆</span>}
+                            {info && <span>🗃 已收进回忆仓库</span>}
+                            {outcome.win && record.wins === 1 && <span>🎮 初勝利のコントローラー 收进了回忆仓库</span>}
                             {outcome.win && outcome.mercy && <span>🤫 其实有人偷偷放水了</span>}
                             {!outcome.win && settings.mercy && record.streak >= 5 && <span>🤫 下一局有人打算放水</span>}
                             {rematchHint && <span>{rematchHint}</span>}

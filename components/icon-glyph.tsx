@@ -41,6 +41,7 @@ import {
   mdiGlassCocktail,
   mdiWeb,
   mdiBroadcast,
+  mdiTreasureChest,
   mdiStorefrontOutline,
 } from "@mdi/js";
 
@@ -71,6 +72,7 @@ const MDI_PATHS: Record<IconId, string> = {
   mixology: mdiGlassCocktail,
   homepage: mdiWeb,
   standby: mdiBroadcast,
+  yume: mdiTreasureChest,
   vnplay: mdiPlayCircle,
   vnchapters: mdiBookmark,
   moments: mdiCamera,

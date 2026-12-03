@@ -17,6 +17,7 @@ import {
 } from "../character-task";
 import { postFanCard } from "../fan-card";
 import { recordFanEvent } from "../fan-events";
+import { addYumeKeepsake } from "../yume/yume-engine";
 import {
     STANDBY_SPEEDS,
     emptyStandbyRecord,
@@ -313,6 +314,23 @@ export function finishStandbyRound(characterId: string, outcome: StandbyOutcome)
         };
     });
     if (record?.session) writeSessionMemory(record, record.session, userName);
+    // 第一次赢 → 回忆仓库里放一个「初勝利のコントローラー」
+    if (record && outcome.win && record.wins === 1) {
+        const loser = record.variants.find(variant => variant.id === outcome.runnerUpId);
+        const day = new Date();
+        addYumeKeepsake({
+            characterId,
+            name: "初勝利のコントローラー",
+            emoji: "🎮",
+            category: "moment",
+            description: loser?.lose || `${userName}が初めて勝った日。`,
+            sourceKind: "standby",
+            sourceLabel: `${day.getMonth() + 1}/${day.getDate()} 配信待機所`,
+            sourceAt: day.toISOString(),
+            quote: outcome.userMs !== null ? `${formatSeconds(outcome.userMs)} 秒で ${outcome.beatIds.length} 人に勝った` : undefined,
+            dedupeKey: "standby_first_win",
+        });
+    }
     return record;
 }
 
@@ -373,6 +391,20 @@ export async function requestStandbyInfo(
         feature: "standby",
         label: LABEL,
         summary: `${userName}在配信待機所赢了抢频道权，你按约定以「${variant.name}」的身份告诉了 TA 一件平时不说的事：「${line}」`,
+    });
+    // 情報收进回忆仓库（秘密）
+    const day = new Date(info.at);
+    addYumeKeepsake({
+        characterId,
+        name: info.title,
+        emoji: "🗝️",
+        category: "secret",
+        description: line,
+        sourceKind: "standby",
+        sourceLabel: `${day.getMonth() + 1}/${day.getDate()} 配信待機所`,
+        sourceAt: info.at,
+        quote: `「${variant.name}」が教えてくれた`,
+        dedupeKey: `standby_info_${info.id}`,
     });
     return info;
 }

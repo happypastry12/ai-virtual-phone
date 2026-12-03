@@ -14,6 +14,7 @@ import {
     clearActiveChatScene,
     formatClock,
     getActiveChatScene,
+    getChatSceneEnding,
     saveChatSceneEnding,
     saveChatSceneNote,
     sceneLocalDate,
@@ -28,6 +29,8 @@ import {
 } from "./chat-scene";
 import { loadChatMessages, pushChatMessage } from "./chat-storage";
 import { recordFanEvent } from "./fan-events";
+import { YUME_EMOJI } from "./yume/yume-icons";
+import { addYumeKeepsake } from "./yume/yume-engine";
 import { loadBindingConfig, loadWorldBooks, resolveBinding } from "./settings-storage";
 
 const SMOKE_RE = /タバコ|たばこ|煙草|喫煙|一服|紫煙|香烟|香煙|抽烟|抽菸|吸烟|吸菸|烟瘾|cigarette|smok/i;
@@ -136,7 +139,7 @@ export async function runChatSceneNote(sessionId: string): Promise<void> {
     if (!ending) return;
     try {
         const note = await writeChatSceneNote(ending);
-        updateChatSceneEnding(sessionId, { status: "done", line: note.line, topics: note.topics, at: note.at });
+        updateChatSceneEnding(sessionId, { status: "done", line: note.line, topics: note.topics, keepsake: note.keepsake, at: note.at });
     } catch (error) {
         updateChatSceneEnding(sessionId, { status: "error", error: error instanceof Error ? error.message : String(error) });
     }
@@ -171,8 +174,9 @@ export async function writeChatSceneNote(ending: ChatSceneEnding): Promise<ChatS
         collectTranscript(ending) || "（几乎没说话，只是待在一起）",
         `现在要离开了。留下一句「今夜のひとこと」：今晚最后对${ending.userName}说出口的一句话，短（30 字以内），用你平时说话的语言，可以带一点不好意思。`,
         "再用 2~4 个很短的中文词组概括今晚聊到的话题（每个 8 字以内；几乎没聊的话可以写「发呆」「看夜景」之类）。",
+        `最后想一件「这一晚留下的小东西」，之后可以收进回忆仓库：name 用你平时说话的语言（10 字以内，要是具体的物品，比如「二本目の吸い殻」），emoji 从这些里选一个：${YUME_EMOJI.join(" ")}`,
         "只输出一个 JSON 对象：",
-        '{"line": "那句话", "topics": ["话题1", "话题2"]}',
+        '{"line": "那句话", "topics": ["话题1", "话题2"], "keepsake": {"name": "…", "emoji": "…"}}',
     ].join("\n");
     const { raw } = await runCharacterTask({
         characterId: ending.characterId,
@@ -181,7 +185,7 @@ export async function writeChatSceneNote(ending: ChatSceneEnding): Promise<ChatS
         instruction,
         includeRecent: false,
     });
-    const data = parseJsonObject<{ line?: unknown; topics?: unknown }>(raw);
+    const data = parseJsonObject<{ line?: unknown; topics?: unknown; keepsake?: { name?: unknown; emoji?: unknown } }>(raw);
     const line = asText(data?.line, 80) || (data ? "" : cleanShortText(raw, 80));
     if (!line) throw new Error("TA 没说出口，再试一次吧。");
     const topics = (Array.isArray(data?.topics) ? data.topics : [])
@@ -195,9 +199,38 @@ export async function writeChatSceneNote(ending: ChatSceneEnding): Promise<ChatS
         sceneId: ending.sceneId,
         line,
         topics,
+        keepsake: {
+            name: asText(data?.keepsake?.name, 20) || `${def.name}の夜`,
+            emoji: typeof data?.keepsake?.emoji === "string" && data.keepsake.emoji.trim() ? data.keepsake.emoji.trim() : def.keepsakeEmoji,
+        },
         startedAt: ending.startedAt,
         at: new Date().toISOString(),
     });
     writeSceneMemory(ending, { line, topics });
     return note;
+}
+
+/** 结束画面「收进回忆仓库」：把这一晚的小东西放进夢の跡（不调用模型）。 */
+export function keepChatSceneNote(sessionId: string): string | null {
+    const ending = getChatSceneEnding(sessionId);
+    if (!ending || ending.status !== "done" || !ending.line) return null;
+    if (ending.yumeItemId) return ending.yumeItemId;
+    const def = CHAT_SCENES[ending.sceneId];
+    const local = sceneLocalDate(findCharacter(ending.characterId)?.timeZone, new Date(ending.startedAt));
+    const item = addYumeKeepsake({
+        characterId: ending.characterId,
+        name: ending.keepsake?.name || `${def.name}の夜`,
+        emoji: ending.keepsake?.emoji || def.keepsakeEmoji,
+        category: "moment",
+        description: ending.line,
+        comment: ending.topics?.length ? `今夜聊到：${ending.topics.join("、")}` : undefined,
+        sourceKind: "scene",
+        sourceLabel: `${local.getMonth() + 1}/${local.getDate()} ${sceneTimeWord(local.getHours())}的${def.name}`,
+        sourceSessionId: sessionId,
+        sourceAt: ending.startedAt,
+        dedupeKey: `scene_${ending.memoryEventId}`,
+    });
+    if (!item) return null;
+    updateChatSceneEnding(sessionId, { yumeItemId: item.id });
+    return item.id;
 }

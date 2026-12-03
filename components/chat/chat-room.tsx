@@ -57,7 +57,9 @@ import { AlertCircle, Blocks, Check, Trash2, User, ChevronLeft, ChevronRight, Cl
 import { PhonePeekModal } from "@/components/chat/phone-peek-modal";
 import { ChatSceneBanner, ChatSceneEndingView, ChatScenePicker } from "@/components/chat/chat-scene";
 import { CHAT_SCENES, CHAT_SCENE_PICKER_EVENT, CHAT_SCENE_UPDATED_EVENT, clearChatSceneEnding, consumeChatScenePickerRequest, getActiveChatScene, getChatSceneEnding, type ActiveChatScene, type ChatSceneEnding } from "@/lib/chat-scene";
-import { beginChatScene, endChatScene, runChatSceneNote } from "@/lib/chat-scene-engine";
+import { beginChatScene, endChatScene, keepChatSceneNote, runChatSceneNote } from "@/lib/chat-scene-engine";
+import { CHAT_JUMP_EVENT, consumeChatJump, openAppWith } from "@/lib/app-launch";
+import { collectChatMessageToYume } from "@/lib/yume/yume-engine";
 import { setDebugChatState } from "@/lib/debug-store";
 import { SessionCustomCSS } from "@/components/ui/session-custom-css";
 import { setChatActive } from "@/lib/music-action-queue";
@@ -4933,6 +4935,19 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
         return "displaySourceId" in msg && msg.displaySourceId ? msg.displaySourceId : msg.id;
     };
 
+    /** 长按消息「收进仓库」：角色把这一刻变成夢の跡里的一件东西 */
+    const collectToYume = (messageId: string) => {
+        setActiveMessageId(null);
+        if (session.isGroup) return;
+        const toast = (text: string, durationMs?: number) => window.dispatchEvent(new CustomEvent(CHAT_PLUGIN_TOAST_EVENT, {
+            detail: { id: "yume-collect", text, durationMs },
+        }));
+        toast(`${character?.name ?? "TA"}正在把它收进夢の跡……`, 0);
+        collectChatMessageToYume(session.contactId, session.id, messageId)
+            .then(item => toast(`收进夢の跡了：${item.name}`))
+            .catch(error => toast(error instanceof Error ? error.message : String(error), 3200));
+    };
+
     /** Reusable context menu for user/assistant bubbles */
     const renderBubbleContextMenu = (m: ChatMessage, options?: { allowMultiSelect?: boolean }) => {
         const storedMessageId = getStoredActionMessageId(m);
@@ -4966,6 +4981,9 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
                     <button onClick={() => (m.role === "assistant" ? handleEditResponseStart(m) : handleEditMessageStart(m))} className="ctx-menu-btn">
                         {m.role === "assistant" && (m.rawResponseText || m.editableResponseText) ? "编辑回复" : "编辑"}
                     </button>
+                    {!session.isGroup && (
+                        <button onClick={() => collectToYume(storedMessageId)} className="ctx-menu-btn">收进仓库</button>
+                    )}
                     {m.mediaType === "audio" && m.mediaData?.label && (
                         <button onClick={() => { setVoiceTextIds(prev => { const next = new Set(prev); if (next.has(m.id)) next.delete(m.id); else next.add(m.id); return next; }); setActiveMessageId(null); }} className="ctx-menu-btn">转文字</button>
                     )}
@@ -5415,6 +5433,24 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
         setHasMore(nextHasMore);
         setMessages(nextMessages);
     }, [session.id, stopLoadMoreAnchorTracking]);
+
+    // 回忆仓库「跳到当时的聊天」：打开聊天后定位到那条消息
+    useEffect(() => {
+        const timers: number[] = [];
+        const pending = consumeChatJump(session.id);
+        if (pending) timers.push(window.setTimeout(() => jumpToStoredMessage(pending), 700));
+        const onJump = (event: Event) => {
+            const detail = (event as CustomEvent<{ sessionId?: string; messageId?: string }>).detail;
+            if (detail?.sessionId !== session.id || !detail.messageId) return;
+            const messageId = detail.messageId;
+            timers.push(window.setTimeout(() => jumpToStoredMessage(messageId), 400));
+        };
+        window.addEventListener(CHAT_JUMP_EVENT, onJump);
+        return () => {
+            window.removeEventListener(CHAT_JUMP_EVENT, onJump);
+            timers.forEach(timer => window.clearTimeout(timer));
+        };
+    }, [session.id, jumpToStoredMessage]);
 
     // Shared handler: reload messages + re-trigger scroll-to-bottom after call ends
     const returnFromCall = (hide: () => void) => {
@@ -6565,6 +6601,12 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
                     ending={sceneEnding}
                     timeZone={character?.timeZone}
                     onRetry={() => { void runChatSceneNote(session.id); }}
+                    onKeep={() => { keepChatSceneNote(session.id); }}
+                    onOpenKeepsake={() => {
+                        const itemId = sceneEnding.yumeItemId;
+                        clearChatSceneEnding(session.id);
+                        openAppWith("yume", { characterId: session.contactId, ...(itemId ? { itemId } : {}) });
+                    }}
                     onClose={() => clearChatSceneEnding(session.id)}
                 />
             )}
