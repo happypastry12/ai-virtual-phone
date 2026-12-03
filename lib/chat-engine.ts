@@ -6,6 +6,7 @@ import { loadCharacters } from "./character-storage";
 import { buildScreenEffectPromptHint } from "./chat-screen-effects";
 import { buildCharacterProactivityPromptHint } from "./character-group-create";
 import { buildPhonePeekPromptHint, expandPhonePeekForPrompt } from "./phone-peek";
+import { buildChatScenePrompt } from "./chat-scene";
 import { emitChatPluginEvent, runChatPluginTransform } from "./chat-plugin-hooks";
 import { buildChatPluginPromptFragments } from "./chat-plugin-storage";
 import type { LlmRequestPayload } from "./chat-plugin-types";
@@ -72,8 +73,7 @@ import { formatCustomAppChatDirectivesForPrompt } from "./custom-app-chat-direct
 import { loadAllTracks } from "./music-storage";
 import { getActiveAppTags } from "./content-tag-utils";
 import { isNeteaseConfigured, getUserPlaylists, getPlaylistTracks, checkLoginStatus, loadMusicApiConfig } from "./music-service";
-import { buildCalendarScheduleMarker, getCurrentCalendarScheduleForPrompt } from "./calendar-storage";
-import { getWeekStartIso } from "./calendar-utils";
+import { buildCalendarScheduleMarker, getCurrentCalendarScheduleForPrompt, getCharacterWeekStartIso } from "./calendar-storage";
 import { buildCharacterTimeContext } from "./character-time";
 import { getPromptTimestampOptionsForTimeContext } from "./prompt-time";
 import { kvGet, kvSet, registerKvMigration } from "./kv-db";
@@ -1917,7 +1917,7 @@ export async function buildChatPromptMessages(
 
     const longTermMemories = memResults ? formatLongTermMemories(memResults) : "";
     const coreMemories = coreResults ? formatCoreMemories(coreResults) : "";
-    const scheduleSummary = buildCalendarScheduleMarker("character", character.id, getWeekStartIso(now));
+    const scheduleSummary = buildCalendarScheduleMarker("character", character.id, getCharacterWeekStartIso(character.id, now));
     const currentSchedule = getCurrentCalendarScheduleForPrompt("character", character.id, now);
     const musicOnlineHint = isNeteaseConfigured() ? "- 你可以推荐任何歌曲，系统会在线搜索并播放。不局限于用户本地音乐库。\n" : "\n";
     const pluginPrompt = await runChatPluginTransform("prompt.system", {
@@ -1989,6 +1989,15 @@ export async function buildChatPromptMessages(
         offlineSummaryTag: preset?.story_summary_tag?.trim() || "summary",
         nativeToolHistory: usesNativeActions,
     });
+    // 场景模式（喫煙所等）进行中：在最后加一段场景说明
+    if (!session.isGroup && resolvedAppId === "chat" && !isOfflineMode && !promptProfile) {
+        const scenePrompt = buildChatScenePrompt(session.id, {
+            characterName: character.name,
+            userName: userIdentity?.name?.trim() || "用户",
+            timeZone: character.timeZone,
+        }, now);
+        if (scenePrompt) llmMessages.push({ role: "system", content: scenePrompt });
+    }
     if (promptProfile?.output === "plain_text") {
         llmMessages.push({
             role: "system",

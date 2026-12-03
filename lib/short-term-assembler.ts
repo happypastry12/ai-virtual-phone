@@ -30,6 +30,7 @@ import { loadChatOfflineProjectionEntries } from "./chat-offline-storage";
 import { loadCheckPhoneProjectionEntries } from "./checkphone-storage";
 import { formatShoppingPaymentRequestHistory } from "./shopping-payment-request";
 import { loadCustomAppTimelineEntries } from "./custom-app-storage";
+import { loadFanEvents } from "./fan-events";
 import {
     canCharacterSeeMomentPost,
     getVisibleMomentCommentsForCharacter,
@@ -39,6 +40,8 @@ import {
     formatPromptEventLabel,
     formatPromptTimestamp,
     formatStoredPromptEventContent,
+    getCharacterPromptTimestampOptions,
+    getGroupPromptTimestampOptions,
     resolvePromptTimeAware,
     type PromptTimestampOptions,
 } from "./prompt-time";
@@ -174,7 +177,8 @@ export function loadNativeTimeline(
     const userName = options?.userName ?? resolveUserIdentity(characterId, options?.appId)?.name ?? "用户";
     const charName = chars.find(c => c.id === characterId)?.name ?? "角色";
     const timeAware = resolvePromptTimeAware(options?.timeAware);
-    const timestampOptions = options?.promptTimestampOptions;
+    // 没传时按角色自己的时区格式化，别让时间线混进用户手机的钟
+    const timestampOptions = options?.promptTimestampOptions ?? getCharacterPromptTimestampOptions(characterId);
 
     // ── Chat messages ──
     const sessions = loadChatSessions();
@@ -786,6 +790,26 @@ export function loadNativeTimeline(
         });
     }
 
+    // ── Built-in small features (主页 / 待機所 / 喫煙所 …) ──
+    for (const fanEvent of loadFanEvents(characterId, { afterTimestamp: options?.afterTimestamp })) {
+        entries.push({
+            id: fanEvent.id,
+            sourceApp: "custom_app",
+            sourceDetail: "custom_app_event",
+            authorType: "user",
+            timestamp: fanEvent.createdAt,
+            customAppId: `fan_${fanEvent.feature}`,
+            customAppName: fanEvent.label,
+            customAppLabel: fanEvent.label,
+            content: formatStoredPromptEventContent(`[${fanEvent.label}] ${fanEvent.summary}`, {
+                label: fanEvent.label,
+                timestamp: fanEvent.createdAt,
+                timeAware,
+                timestampOptions,
+            }),
+        });
+    }
+
     // Sort by timestamp ascending
     entries.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
     return entries;
@@ -938,12 +962,13 @@ export function prepareShortTermContext(
     unifiedRecentItems: UnifiedRecentItem[];
 } {
     const timeAware = resolvePromptTimeAware(options?.timeAware);
+    const promptTimestampOptions = options?.promptTimestampOptions ?? getCharacterPromptTimestampOptions(characterId);
     let timeline = loadNativeTimeline(characterId, {
         userName: options?.userName,
         appId: appId as import("./settings-types").ContentAppId,
         excludeOfflineSessionId: options?.excludeOfflineSessionId,
         timeAware,
-        promptTimestampOptions: options?.promptTimestampOptions,
+        promptTimestampOptions,
     });
 
     const memConfig = loadMemoryConfig();
@@ -1069,7 +1094,7 @@ export function prepareShortTermContext(
         characterName,
         userName: options?.userName ?? "用户",
         timeAware,
-        timestampOptions: options?.promptTimestampOptions,
+        timestampOptions: promptTimestampOptions,
     });
     if (coReadingEntries.length > 0) {
         raw.push({ tag: "recent_chat", order: FEATURE_ORDER.chat, entries: coReadingEntries });
@@ -1196,6 +1221,7 @@ export function prepareGroupShortTermContext(
     const uniqueCharacterIds = [...new Set(characterIds)];
     const timelineByKey = new Map<string, NativeTimelineEntry>();
     const timeAware = resolvePromptTimeAware(options?.timeAware);
+    const promptTimestampOptions = options?.promptTimestampOptions ?? getGroupPromptTimestampOptions(uniqueCharacterIds);
     const memConfig = loadMemoryConfig();
     const allowed = memConfig.shortTermAllowedSources ?? {};
 
@@ -1205,7 +1231,7 @@ export function prepareGroupShortTermContext(
             appId: "group_chat",
             excludeOfflineSessionId: options?.excludeOfflineSessionId,
             timeAware,
-            promptTimestampOptions: options?.promptTimestampOptions,
+            promptTimestampOptions,
         });
         timeline = filterTimelineByAllowedSources(timeline, allowed);
         for (const entry of timeline) {

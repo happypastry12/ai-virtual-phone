@@ -110,6 +110,7 @@ export function PhoneSettingsApp({ onClose, onNotice }: SettingsPageProps) {
     const [subpageRightActions, setSubpageRightActions] = useState<Record<string, ReactNode>>({});
     const [overrideBack, setOverrideBack] = useState<(() => void) | null>(null);
     const [timeAware, setTimeAware] = useState(true);
+    const [shareUserLocalTime, setShareUserLocalTime] = useState(false);
     const [promptViewerEnabled, setPromptViewerEnabled] = useState(false);
     const [quickActionEnabled, setQuickActionEnabled] = useState(false);
     const [floatingDockEnabled, setFloatingDockEnabled] = useState(false);
@@ -225,6 +226,12 @@ export function PhoneSettingsApp({ onClose, onNotice }: SettingsPageProps) {
         setTimeAware(next);
         saveChatAppSettings({ ...loadChatAppSettings(), timeAware: next });
         onNotice(next ? "已开启全局真实时间感知" : "已关闭全局真实时间感知");
+    }, [onNotice]);
+
+    const handleShareUserLocalTimeChange = useCallback((next: boolean) => {
+        setShareUserLocalTime(next);
+        saveChatAppSettings({ ...loadChatAppSettings(), shareUserLocalTime: next });
+        onNotice(next ? "设了时区的角色也会知道你这边几点" : "设了时区的角色只看自己所在地的时间");
     }, [onNotice]);
 
     const handlePromptViewerChange = useCallback((next: boolean) => {
@@ -351,6 +358,7 @@ export function PhoneSettingsApp({ onClose, onNotice }: SettingsPageProps) {
     useEffect(() => {
         const settings = loadChatAppSettings();
         setTimeAware(settings.timeAware !== false);
+        setShareUserLocalTime(settings.shareUserLocalTime === true);
         setPromptViewerEnabled(settings.promptViewerEnabled === true);
         setQuickActionEnabled(settings.quickActionEnabled === true);
         setFloatingDockEnabled(settings.floatingDockEnabled === true);
@@ -439,6 +447,16 @@ export function PhoneSettingsApp({ onClose, onNotice }: SettingsPageProps) {
                                     <div className="card-featured-desc">控制全局历史事件流中是否注入时间戳</div>
                                 </div>
                                 <Toggle checked={timeAware} onChange={handleTimeAwareChange} className="settings-toggle-control" />
+                            </div>
+                            <div className="app-card card-featured settings-toggle-card">
+                                <span className="card-icon card-icon-glass">
+                                    <GlassIcon name="time-aware" />
+                                </span>
+                                <div className="card-featured-body">
+                                    <div className="card-featured-label">让角色知道我这边的时间</div>
+                                    <div className="card-featured-desc">关闭时，设了时区的角色只看自己所在地的时间；打开后也会告诉 TA 你那边几点、差几个小时</div>
+                                </div>
+                                <Toggle checked={shareUserLocalTime} onChange={handleShareUserLocalTimeChange} className="settings-toggle-control" />
                             </div>
                             <div className="app-card card-featured settings-toggle-card">
                                 <span className="card-icon card-icon-glass">

@@ -5,6 +5,7 @@
 
 import { ChatSession, loadChatSessions, saveChatSessions, type ChatMessage } from "./chat-storage";
 import { loadCharacters } from "./character-storage";
+import { getWorldlineOf, isWorldlineConflict } from "./worldline/worldline-storage";
 
 export const GROUP_SELF_KEY = "self";
 
@@ -125,6 +126,8 @@ export function canGroupAdminAct(
             // Target must be an existing character not already in the group
             if (targetKey === GROUP_SELF_KEY) return false;
             if ((session.participantIds || []).includes(targetKey)) return false;
+            // 对消灭防止：另一条世界线的自己已经在群里
+            if ((session.participantIds || []).some(id => isWorldlineConflict(id, targetKey))) return false;
             return true;
         }
         default:
@@ -150,7 +153,8 @@ export function resolveGroupMemberKeyByName(
         .find(c => c && c.name === trimmed);
     if (inGroup) return inGroup.id;
     if (options?.includeOutsiders) {
-        const outsider = chars.find(c => c.name === trimmed);
+        // 同名的另一条世界线：默认指本线那位
+        const outsider = chars.find(c => c.name === trimmed && !getWorldlineOf(c.id)) ?? chars.find(c => c.name === trimmed);
         if (outsider) return outsider.id;
     }
     return null;
@@ -254,7 +258,7 @@ export function applyGroupAdminAction(
         }
         case "invite": {
             const ids = session.participantIds || [];
-            if (!ids.includes(targetKey)) updates.participantIds = [...ids, targetKey];
+            if (!ids.includes(targetKey) && !ids.some(id => isWorldlineConflict(id, targetKey))) updates.participantIds = [...ids, targetKey];
             break;
         }
         case "mute": {

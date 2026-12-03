@@ -2783,6 +2783,9 @@ function CharArchiveView({
               <button type="button" onClick={clearTimeZone}>SYSTEM</button>
               <button type="button" onClick={applyTimeZoneSearch}>DONE</button>
             </div>
+            <div style={{ fontSize: 11, lineHeight: 1.6, opacity: 0.7, padding: "2px 2px 8px" }}>
+              设了时区后，TA 只按这个时区过日子，聊天记录里的时间也会换算过去；选 SYSTEM 就跟着你手机的时间。
+            </div>
             <div className="char-timezone-options" role="listbox">
               {filteredTimeZoneOptions.length > 0 ? (
                 <>

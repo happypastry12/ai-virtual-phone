@@ -635,7 +635,7 @@ export function ChatMessageList({ onCloseApp, activeSession, onSelectSession, on
                         const newSession = createGroupSession(groupName, participantIds, { isSpectator });
                         const userName = resolveUserIdentity()?.name ?? "用户";
                         const allChars = loadCharacters();
-                        const memberNames = participantIds
+                        const memberNames = (newSession.participantIds || participantIds)
                             .map(id => allChars.find(c => c.id === id)?.name ?? "未知")
                             .join("、");
                         pushChatMessage({
@@ -737,7 +737,7 @@ function ContactPicker({ onClose, onSelect }: { onClose: () => void; onSelect: (
                                         <ChatFallbackAvatar />
                                     )}
                                 </div>
-                                <span className="chat-contact-name">{c.char.name}</span>
+                                <span className="chat-contact-name">{c.nickname || c.char.name}</span>
                             </div>
                         ))}
                     </div>

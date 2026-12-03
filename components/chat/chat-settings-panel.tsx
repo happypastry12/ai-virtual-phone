@@ -188,6 +188,7 @@ import {
 import { ChatFallbackAvatar } from "./chat-fallback-avatar";
 import { MessageBubble, isStandaloneHtmlPreviewContent } from "./message-bubble";
 import { ScreenEffectSettingsModal } from "./screen-effect-settings-modal";
+import { isWorldlineConflict } from "@/lib/worldline/worldline-storage";
 
 type ChatSettingsPanelProps = {
     session: ChatSession;
@@ -623,7 +624,10 @@ export function ChatSettingsPanel({
     const inviteCandidates = session.isGroup
         ? loadChatContacts()
             .map(c => characters.find(ch => ch.id === c.characterId))
-            .filter((c): c is NonNullable<typeof c> => Boolean(c && !(session.participantIds || []).includes(c.id)))
+            .filter((c): c is NonNullable<typeof c> => Boolean(c
+                && !(session.participantIds || []).includes(c.id)
+                // 对消灭防止：另一条世界线的自己已经在群里
+                && !(session.participantIds || []).some(id => isWorldlineConflict(id, c.id))))
         : [];
     const canInvite = session.isGroup && !session.isSpectator
         && getGroupRole(session, GROUP_SELF_KEY) !== "member";
@@ -1454,7 +1458,7 @@ export function ChatSettingsPanel({
                                         <div className="chat-contact-avatar">
                                             {c.avatar ? <img src={c.avatar} alt="" /> : <ChatFallbackAvatar />}
                                         </div>
-                                        <span className="chat-contact-name">{c.name}</span>
+                                        <span className="chat-contact-name">{loadChatContacts().find(contact => contact.characterId === c.id)?.nickname || c.name}</span>
                                     </div>
                                 ))}
                             </div>

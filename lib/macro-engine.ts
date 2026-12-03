@@ -2,7 +2,7 @@
 // Macro expansion engine.
 // Uses regex-based iterative innermost-first expansion.
 
-import { buildCharacterTimeContext, getSystemTimeZone } from "./character-time";
+import { buildCharacterTimeContext, formatZonedChineseDateTime, getSystemTimeZone, getZonedWallClockDate, getZonedWeekday } from "./character-time";
 
 const TRIM_SENTINEL = "\x00TRIM\x00";
 
@@ -31,6 +31,8 @@ export class MacroEngine {
     systemTimeZone: string = "";
     characterTime: string = "";
     characterTimeZone: string = "";
+    /** {{time}} / {{weekday}} / {{timestamp:FORMAT}} 用的时区：设了角色时区时是角色时区，否则空=系统时间 */
+    effectiveTimeZone: string = "";
     characterWeekday: string = "";
     customStickerNames: string = "";
     customStickerExample: string = "";
@@ -248,13 +250,11 @@ export class MacroEngine {
 
         // time — shortcut for current datetime like "2026年3月2日15:40"
         if (body === "time") {
-            const now = new Date();
-            return `${now.getFullYear()}年${now.getMonth() + 1}月${now.getDate()}日${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+            return formatZonedChineseDateTime(new Date(), this.effectiveTimeZone || getSystemTimeZone());
         }
 
         if (body === "weekday") {
-            const weekdays = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
-            return weekdays[new Date().getDay()];
+            return getZonedWeekday(new Date(), this.effectiveTimeZone || getSystemTimeZone());
         }
 
         // uuid
@@ -326,7 +326,7 @@ export class MacroEngine {
         // timestamp:FORMAT
         if (body.startsWith("timestamp:")) {
             const format = body.substring(10).trim();
-            return formatTimestamp(format);
+            return formatTimestamp(format, getZonedWallClockDate(new Date(), this.effectiveTimeZone || undefined));
         }
         if (body === "timestamp") {
             return new Date().toISOString();
@@ -344,8 +344,7 @@ export function postProcessTrim(text: string): string {
 }
 
 /** Simple timestamp formatter. Supports common tokens: YYYY, MM, DD, HH, mm, ss, etc. */
-function formatTimestamp(format: string): string {
-    const now = new Date();
+function formatTimestamp(format: string, now: Date = new Date()): string {
     const pad = (n: number, len = 2) => String(n).padStart(len, "0");
 
     return format

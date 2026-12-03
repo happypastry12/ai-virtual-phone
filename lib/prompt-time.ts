@@ -1,5 +1,11 @@
 import { loadChatAppSettings } from "./chat-storage";
-import { formatZonedPromptTimestamp, getSystemTimeZone } from "./character-time";
+import { loadCharacters } from "./character-storage";
+import {
+  buildCharacterTimeContext,
+  buildGroupTimeContext,
+  formatZonedPromptTimestamp,
+  getSystemTimeZone,
+} from "./character-time";
 
 const PROMPT_TIMESTAMP_PATTERN = "\\d{4}-\\d{2}-\\d{2}\\s+\\d{2}:\\d{2}";
 const PROMPT_TIMESTAMP_WITH_ZONE_PATTERN = `${PROMPT_TIMESTAMP_PATTERN}(?:\\s+[^)）\\]]+)?`;
@@ -24,12 +30,31 @@ export type PromptTimestampOptions = {
   includeTimeZone?: boolean;
 };
 
+/**
+ * 角色有自己的时区时，提示词里的时间戳一律换算到角色（群聊：群里的参考时区）当地时间。
+ * 时间上下文里已经说明「记录里的时间都是你所在地的时间」，所以每条不再挂时区名。
+ */
 export function getPromptTimestampOptionsForTimeContext(
-  context: { hasDifference: boolean; systemTimeZone: string },
+  context: { hasDifference: boolean; systemTimeZone: string; promptTimeZone?: string },
 ): PromptTimestampOptions | undefined {
   return context.hasDifference
-    ? { timeZone: context.systemTimeZone, includeTimeZone: true }
+    ? { timeZone: context.promptTimeZone || context.systemTimeZone, includeTimeZone: false }
     : undefined;
+}
+
+/** 没有现成时间上下文的地方（短期记忆时间线、记忆总结等）按角色时区格式化时间戳。 */
+export function getCharacterPromptTimestampOptions(characterId: string, now = new Date()): PromptTimestampOptions | undefined {
+  const character = loadCharacters().find(item => item.id === characterId);
+  return getPromptTimestampOptionsForTimeContext(buildCharacterTimeContext(character?.timeZone, now, { shareUserTime: false }));
+}
+
+export function getGroupPromptTimestampOptions(characterIds: string[], now = new Date()): PromptTimestampOptions | undefined {
+  const characters = loadCharacters();
+  const members = characterIds
+    .map(id => characters.find(item => item.id === id))
+    .filter((item): item is NonNullable<typeof item> => Boolean(item))
+    .map(item => ({ name: item.name, timeZone: item.timeZone }));
+  return getPromptTimestampOptionsForTimeContext(buildGroupTimeContext(members, now, { shareUserTime: false }));
 }
 
 function escapeRegExp(value: string): string {

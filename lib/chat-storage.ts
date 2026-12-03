@@ -13,6 +13,7 @@ import { kvGet, kvSet, registerKvMigration } from "./kv-db";
 import { emitChatPluginEvent, runChatPluginTransformSync } from "./chat-plugin-hooks";
 import { parseAIResponse } from "./rich-message-parser";
 import { extractTextToolDirectiveText } from "./text-tool-protocol";
+import { filterWorldlineConflicts } from "./worldline/worldline-storage";
 
 export const DEFAULT_VISION_IMAGE_PROMPT_LIMIT = 1;
 export const MAX_VISION_IMAGE_PROMPT_LIMIT = 20;
@@ -124,6 +125,7 @@ export type ChatMessage = {
         | "contact_card"
         | "group_invite"
         | "phone_peek"
+        | "fan_card"
         | "app_card"
         | "tool_notice"
         | "tool_call"
@@ -155,6 +157,13 @@ export type ChatMessage = {
         phonePeekMode?: "handed" | "peek"; // 手机卡片：用户递给 TA 看 / TA 偷看
         phonePeekParts?: string[];     // 手机卡片：看了哪些（聊天列表、和某人的聊天记录…）
         phonePeekSections?: string;    // 手机卡片：TA 看到的内容（快照正文）
+        fanFeature?: string;           // 小功能卡片（主页更新、待機所战绩……）：来自哪个功能
+        fanTitle?: string;             // 小功能卡片：标题
+        fanBody?: string;              // 小功能卡片：正文（一两行）
+        fanFooter?: string;            // 小功能卡片：底部按钮文字
+        fanAppId?: string;             // 小功能卡片：点开要打开的桌面 App
+        fanLaunch?: Record<string, string>; // 小功能卡片：打开 App 时带的参数（角色、页面……）
+        fanImage?: string;             // 小功能卡片：配图（衣装柜立绘等，media-store:// 或 data URL）
         senderName?: string;      // 转账发起人显示名（群聊）
         recipientId?: string;     // 转账收款人角色 ID
         recipientName?: string;   // 转账收款人显示名
@@ -283,6 +292,7 @@ export type ChatMessage = {
 export type ChatAppSettings = {
     globalAppBackground?: string; // base64 or URL
     timeAware?: boolean; // When true, inject timestamps into prompt so AI knows message timing (default: true)
+    shareUserLocalTime?: boolean; // 设了时区的角色是否也知道用户这边的时间（默认关：角色只看自己当地的时间；读取见 character-time.ts）
     promptViewerEnabled?: boolean; // When true, show the floating prompt viewer entry
     quickActionEnabled?: boolean; // When true, show the floating quick action entry
     browserNotificationsEnabled?: boolean; // When true, send browser Notification API alerts when page is hidden
@@ -326,6 +336,7 @@ const MEDIA_PREVIEW_MAP: Record<string, string> = {
     contact_card: "[名片]",
     group_invite: "[群聊邀请]",
     phone_peek: "[手机]",
+    fan_card: "[卡片]",
     payment_request: "[代付请求]",
     music: "[音乐]",
     music_share: "[音乐分享]",
@@ -1104,8 +1115,10 @@ export function createOrGetSession(contactId: string): ChatSession {
     return newSession;
 }
 
-export function createGroupSession(groupName: string, participantIds: string[], options?: { isSpectator?: boolean; ownerCharacterId?: string }): ChatSession {
+export function createGroupSession(groupName: string, rawParticipantIds: string[], options?: { isSpectator?: boolean; ownerCharacterId?: string }): ChatSession {
     const sessions = loadChatSessions();
+    // 对消灭防止：同一个人的两条世界线不能同框，后来的那个不进群
+    const participantIds = filterWorldlineConflicts(rawParticipantIds);
     const isSpectator = options?.isSpectator === true;
     // 角色主动建的群：建群角色当群主，用户是普通成员
     const characterOwner = !isSpectator && options?.ownerCharacterId && participantIds.includes(options.ownerCharacterId)
