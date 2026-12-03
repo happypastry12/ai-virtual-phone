@@ -32,6 +32,8 @@ import {
     type HomepageFrequency,
 } from "@/lib/homepage/homepage-storage";
 import { worldlineSuffix } from "@/lib/worldline/worldline-storage";
+import { homepagePrankScript } from "@/lib/prank/prank-engine";
+import { PRANK_OPEN_EVENT, loadPrankFrequency } from "@/lib/prank/prank-storage";
 
 type View = "list" | "top" | "profile" | "bbs";
 
@@ -338,6 +340,15 @@ export function HomepageApp({ onClose, onNotice }: Props) {
                             {CHAT_SCENES[isLikelySmoker(page.characterId) ? "smoking" : "veranda"].name}
                         </button>
                         <button type="button" onClick={() => openAppWith("yume", { characterId: page.characterId })}>夢の跡</button>
+                        {loadPrankFrequency(page.characterId) !== "off" && (
+                            <button
+                                type="button"
+                                className="hp-prank-link"
+                                onClick={() => window.dispatchEvent(new CustomEvent(PRANK_OPEN_EVENT, { detail: { characterId: page.characterId, script: homepagePrankScript(page.characterId) } }))}
+                            >
+                                {homepagePrankScript(page.characterId).title}
+                            </button>
+                        )}
                     </nav>
                     <div className="hp-log">
                         <h4>■ {labels.log}</h4>

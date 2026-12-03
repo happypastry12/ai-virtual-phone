@@ -44,6 +44,7 @@ import { YumeApp } from "@/components/yume/yume-app";
 import { BirthdayApp } from "@/components/birthday/birthday-app";
 import { WorldlineApp } from "@/components/worldline/worldline-app";
 import { WardrobeApp } from "@/components/wardrobe/wardrobe-app";
+import { PrankOverlay } from "@/components/prank/prank-overlay";
 import InterviewMagazineApp from "@/components/interview/interview-magazine-app";
 import { CoCreateApp } from "@/components/cocreate/cocreate-app";
 import { AppMarketApp } from "@/components/app-market/app-market-app";
@@ -1816,6 +1817,7 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets }: Deskto
       void import("@/lib/yume/yume-service").then(m => m.startYumeService()).catch(() => undefined);
       void import("@/lib/birthday/birthday-service").then(m => m.startBirthdayService()).catch(() => undefined);
       void import("@/lib/wardrobe/wardrobe-engine").then(m => m.startWardrobeService()).catch(() => undefined);
+      void import("@/lib/prank/prank-engine").then(m => m.startPrankService()).catch(() => undefined);
       const stopWeixinCloudRealtimeSync = startWeixinCloudRealtimeSync();
       servicesStarted = true;
       cleanupWeixinCloudRealtimeSync = stopWeixinCloudRealtimeSync;
@@ -4849,6 +4851,8 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
               <MascotFloat />
               {/* 预览弹窗宿主：独立于桌宠的展开/收起状态，否则桌宠收成小球时弹不出来 */}
               <MascotPreviewHost />
+              {/* ムフフ链接的整人弹窗（聊天卡片、主页链接都会叫它） */}
+              <PrankOverlay />
 
               {/* Widget Picker Bottom Sheet */}
               {showWidgetPicker && (
