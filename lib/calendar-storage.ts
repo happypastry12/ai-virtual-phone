@@ -14,6 +14,8 @@ import {
   timeToMinutes,
 } from "./calendar-utils";
 import { kvGet, kvSet, registerKvMigration } from "./kv-db";
+import { loadCharacters } from "./character-storage";
+import { getZonedWallClockDate } from "./character-time";
 
 const STORAGE_KEY = "ai_phone_calendar_plans_v1";
 const CALENDAR_CONFIG_KEY = "ai_phone_calendar_config_v1";
@@ -248,10 +250,16 @@ export function getCurrentCalendarScheduleForPrompt(
   ownerType: CalendarOwnerType,
   ownerId: string,
   now = new Date(),
+  /** 不传时：角色日程按角色自己的时区判断「现在在做什么」，用户日程按系统时间 */
+  timeZone?: string | null,
 ): string {
-  const date = formatIsoDate(now);
-  const weekStart = getWeekStartIso(now);
-  const currentMinute = now.getHours() * 60 + now.getMinutes();
+  const zone = timeZone !== undefined
+    ? timeZone
+    : ownerType === "character" ? loadCharacters().find(character => character.id === ownerId)?.timeZone : undefined;
+  const local = getZonedWallClockDate(now, zone);
+  const date = formatIsoDate(local);
+  const weekStart = getWeekStartIso(local);
+  const currentMinute = local.getHours() * 60 + local.getMinutes();
   const plan = loadCalendarWeekPlan(ownerType, ownerId, weekStart);
   if (!plan) return "无";
 
@@ -298,6 +306,12 @@ export function restoreCalendarWeekItems(
     ...(existing?.items ?? []),
     ...itemsToRestore,
   ]));
+}
+
+/** 角色「这一周」按角色当地日期算（时差大时周日/周一会差一天）。 */
+export function getCharacterWeekStartIso(characterId: string, now = new Date()): string {
+  const timeZone = loadCharacters().find(character => character.id === characterId)?.timeZone;
+  return getWeekStartIso(getZonedWallClockDate(now, timeZone));
 }
 
 export function buildCalendarScheduleMarker(

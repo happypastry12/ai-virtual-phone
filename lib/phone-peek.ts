@@ -18,6 +18,7 @@ import {
     type ChatSession,
 } from "./chat-storage";
 import { loadCharacters } from "./character-storage";
+import { getZonedWallClockDate } from "./character-time";
 import type { Character } from "./character-types";
 import { loadMomentComments, loadMomentPosts } from "./moments-storage";
 import { canCharacterSeeMomentPost } from "./character-world-storage";
@@ -193,8 +194,9 @@ function pad2(value: number): string {
     return String(value).padStart(2, "0");
 }
 
-function formatStamp(iso: string): string {
-    const date = new Date(iso);
+/** 快照里的时间按「看手机的角色」当地时间写，和提示词其他地方是同一套钟 */
+function formatStamp(iso: string, timeZone?: string): string {
+    const date = getZonedWallClockDate(new Date(iso), timeZone);
     if (Number.isNaN(date.getTime())) return "";
     return `${pad2(date.getMonth() + 1)}/${pad2(date.getDate())} ${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
 }
@@ -247,16 +249,16 @@ function buildChatListSection(sessions: ChatSession[], viewer: Character, charac
         const preview = last ? `${speaker}${truncate(oneLine(messageText(last)), 50)}` : "（还没有消息）";
         const unread = session.unreadCount > 0 ? `，${session.unreadCount}条未读` : "";
         const pinned = session.isPinned ? "【置顶】" : "";
-        return `- ${pinned}${label}${isViewer ? "（就是你）" : ""}：${preview}（${last ? formatStamp(last.createdAt) : "—"}${unread}）`;
+        return `- ${pinned}${label}${isViewer ? "（就是你）" : ""}：${preview}（${last ? formatStamp(last.createdAt, viewer.timeZone) : "—"}${unread}）`;
     });
     return rows.length > 0 ? `【聊天列表】\n${rows.join("\n")}` : "【聊天列表】\n（空的）";
 }
 
-function buildChatLogSection(session: ChatSession, characters: Character[], userName: string): string {
+function buildChatLogSection(session: ChatSession, characters: Character[], userName: string, timeZone?: string): string {
     const lines = loadChatMessages(session.id)
         .filter(isVisibleMessage)
         .slice(-LOG_MESSAGES_PER_SESSION)
-        .map(message => `[${formatStamp(message.createdAt)}] ${speakerName(message, session, characters, userName)}：${truncate(oneLine(messageText(message)), MESSAGE_TEXT_LIMIT)}`);
+        .map(message => `[${formatStamp(message.createdAt, timeZone)}] ${speakerName(message, session, characters, userName)}：${truncate(oneLine(messageText(message)), MESSAGE_TEXT_LIMIT)}`);
     const title = session.isGroup ? sessionLabel(session, characters) : `和${sessionLabel(session, characters)}的聊天`;
     return `【${title}（最近${lines.length}条）】\n${lines.length > 0 ? lines.join("\n") : "（没有消息）"}`;
 }
@@ -275,12 +277,12 @@ function buildMomentsSection(viewer: Character): string {
         notes.push(`${post.likes?.length || 0}个赞，${comments}条评论`);
         // 平时设了可见范围、TA 本来看不到的那条，在手机上照样看得到
         if (!canCharacterSeeMomentPost(post, viewer.id)) notes.push("这条设置了对你不可见");
-        return `- [${formatStamp(post.createdAt)}] ${truncate(oneLine(post.content || ""), 80) || "（只有图片）"}（${notes.join("；")}）`;
+        return `- [${formatStamp(post.createdAt, viewer.timeZone)}] ${truncate(oneLine(post.content || ""), 80) || "（只有图片）"}（${notes.join("；")}）`;
     });
     return `【朋友圈（${posts.length}条）】\n${rows.join("\n")}`;
 }
 
-async function buildMusicSection(): Promise<string> {
+async function buildMusicSection(timeZone?: string): Promise<string> {
     const tracks = await loadAllTracks().catch(() => []);
     if (tracks.length === 0) return "【最近听的歌】\n（本地曲库是空的）";
     const played = tracks
@@ -288,7 +290,7 @@ async function buildMusicSection(): Promise<string> {
         .sort((a, b) => (b.lastPlayedAt || "").localeCompare(a.lastPlayedAt || ""))
         .slice(0, 8);
     const list = played.length > 0
-        ? played.map(track => `- ${track.title} - ${track.artist}（${formatStamp(track.lastPlayedAt!)} 播放过${track.liked ? "，收藏了" : ""}）`)
+        ? played.map(track => `- ${track.title} - ${track.artist}（${formatStamp(track.lastPlayedAt!, timeZone)} 播放过${track.liked ? "，收藏了" : ""}）`)
         : tracks.filter(track => track.liked).slice(0, 5).map(track => `- ${track.title} - ${track.artist}（收藏）`);
     return `【最近听的歌】\n${list.length > 0 ? list.join("\n") : "（最近没听歌）"}`;
 }
@@ -306,7 +308,7 @@ function buildCalendarSection(): string {
         .sort((a, b) => `${a.date} ${a.startTime}`.localeCompare(`${b.date} ${b.startTime}`))
         .slice(0, 12);
     if (items.length === 0) return "【日程】\n（最近两周没有日程）";
-    return `【日程】\n${items.map(item => `- ${item.date.slice(5).replace("-", "/")}（${item.weekday}）${item.startTime}-${item.endTime}${item.location ? ` @${item.location}` : ""} ${item.title}`).join("\n")}`;
+    return `【日程】（对方手机上的当地时间）\n${items.map(item => `- ${item.date.slice(5).replace("-", "/")}（${item.weekday}）${item.startTime}-${item.endTime}${item.location ? ` @${item.location}` : ""} ${item.title}`).join("\n")}`;
 }
 
 export type PhonePeekSnapshot = {
@@ -350,7 +352,7 @@ export async function buildPhonePeekSnapshot(params: {
                 .slice(0, PEEK_LOG_SESSIONS);
         for (const session of picked) {
             parts.push(session.isGroup ? `${sessionLabel(session, characters)}的聊天记录` : `和${sessionLabel(session, characters)}的聊天记录`);
-            sections.push(buildChatLogSection(session, characters, userName));
+            sections.push(buildChatLogSection(session, characters, userName, viewer.timeZone));
         }
     }
     if (params.scopes.moments) {
@@ -359,7 +361,7 @@ export async function buildPhonePeekSnapshot(params: {
     }
     if (params.scopes.music) {
         parts.push(PHONE_PEEK_SCOPE_LABELS.music);
-        sections.push(await buildMusicSection());
+        sections.push(await buildMusicSection(viewer.timeZone));
     }
     if (params.scopes.calendar) {
         parts.push(PHONE_PEEK_SCOPE_LABELS.calendar);

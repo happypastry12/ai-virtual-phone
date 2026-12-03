@@ -283,6 +283,7 @@ export type ChatMessage = {
 export type ChatAppSettings = {
     globalAppBackground?: string; // base64 or URL
     timeAware?: boolean; // When true, inject timestamps into prompt so AI knows message timing (default: true)
+    shareUserLocalTime?: boolean; // 设了时区的角色是否也知道用户这边的时间（默认关：角色只看自己当地的时间；读取见 character-time.ts）
     promptViewerEnabled?: boolean; // When true, show the floating prompt viewer entry
     quickActionEnabled?: boolean; // When true, show the floating quick action entry
     browserNotificationsEnabled?: boolean; // When true, send browser Notification API alerts when page is hidden

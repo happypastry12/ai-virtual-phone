@@ -1,4 +1,5 @@
 import { loadCharacters } from "./character-storage";
+import { getZonedWallClockDate } from "./character-time";
 import type { Character } from "./character-types";
 import { previewMessagesForApi, sendLLMRequest, ChatEngineError } from "./chat-engine";
 import { assemblePromptPayload, type LLMMessage } from "./llm-prompt-assembler";
@@ -25,8 +26,10 @@ export type NoteWallReplyCandidate = {
   comments: NoteWallComment[];
 };
 
-function formatNoteWallTime(value: string): string {
-  const date = new Date(value);
+function formatNoteWallTime(value: string, options: NoteWallContextOptions = {}): string {
+  // 按读便签的角色当地时间写，和提示词里的其他时间戳一致
+  const timeZone = options.characterId ? loadCharacters().find(character => character.id === options.characterId)?.timeZone : undefined;
+  const date = getZonedWallClockDate(new Date(value), timeZone);
   if (Number.isNaN(date.getTime())) return value || "未知时间";
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")} ${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
 }
@@ -66,7 +69,7 @@ function formatNoteWallContext(notes: NoteWallNote[], options: NoteWallContextOp
     `#${index + 1}`,
     `noteId: ${note.id}`,
     `authorName: ${formatNoteWallNoteAuthor(note, options)}`,
-    `createdAt: ${formatNoteWallTime(note.createdAt)}`,
+    `createdAt: ${formatNoteWallTime(note.createdAt, options)}`,
     `title: ${clipNoteWallText(note.summary, 120)}`,
     `body: ${clipNoteWallText(note.body || note.summary, 360)}`,
   ].join("\n")).join("\n\n");
@@ -84,14 +87,14 @@ function formatNoteWallReplyContext(candidates: NoteWallReplyCandidate[], option
       `#${index + 1}`,
       `noteId: ${note.id}`,
       `authorName: ${formatNoteWallNoteAuthor(note, options)}`,
-      `createdAt: ${formatNoteWallTime(note.createdAt)}`,
+      `createdAt: ${formatNoteWallTime(note.createdAt, options)}`,
       `title: ${clipNoteWallText(note.summary, 120)}`,
       `body: ${clipNoteWallText(note.body || note.summary, 420)}`,
     ];
     if (visibleComments.length > 0) {
       lines.push("comments:");
       for (const comment of visibleComments) {
-        lines.push(`- ${formatNoteWallCommentAuthor(comment, options)} (${formatNoteWallTime(comment.createdAt)}): ${clipNoteWallText(comment.body, 160)}`);
+        lines.push(`- ${formatNoteWallCommentAuthor(comment, options)} (${formatNoteWallTime(comment.createdAt, options)}): ${clipNoteWallText(comment.body, 160)}`);
       }
     }
     return lines.join("\n");

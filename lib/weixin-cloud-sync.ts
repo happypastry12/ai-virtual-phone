@@ -55,8 +55,7 @@ import { stripHallucinatedTimestamps } from "./api-helpers";
 import { getEnabledTools } from "./tool-storage";
 import { getCustomStickerExample, getCustomStickerNames, resolveCustomStickerMap } from "./custom-sticker-storage";
 import { getChatImageFromIndexedDB } from "./chat-asset-storage";
-import { buildCalendarScheduleMarker, getCurrentCalendarScheduleForPrompt } from "./calendar-storage";
-import { getWeekStartIso } from "./calendar-utils";
+import { buildCalendarScheduleMarker, getCurrentCalendarScheduleForPrompt, getCharacterWeekStartIso } from "./calendar-storage";
 import { buildCharacterTimeContext } from "./character-time";
 import { isNeteaseConfigured } from "./music-service";
 import { kvGet, kvSet, registerKvMigration } from "./kv-db";
@@ -164,12 +163,12 @@ export type WeixinCloudPromptContext = {
   mediaReply?: boolean;
   timeAware: boolean;
   /**
-   * 用户设备时区（IANA）。云函数跑在 UTC，不下发这个字段的话它给微信消息打的
+   * 提示词时间戳用的时区（IANA）：角色设了时区时是角色时区，否则是用户设备时区。云函数跑在 UTC，不下发这个字段的话它给微信消息打的
    * 时间戳会比运行包里烘焙的小手机历史时间戳整整差几个时区，同一段提示词里出现
    * 两套钟——既让模型看到时间跳变，也更容易照着编时间戳。
    */
   promptTimeZone?: string;
-  /** 与小手机 getPromptTimestampOptionsForTimeContext 对齐：角色时区与系统时区有差异时才带时区名 */
+  /** 与小手机 getPromptTimestampOptionsForTimeContext 对齐（现在恒为 false：时区已在时间上下文里说明） */
   promptTimestampIncludeZone?: boolean;
   nativeToolHistory: boolean;
 };
@@ -1110,7 +1109,7 @@ async function buildWeixinCloudPromptContext(params: {
     initialStateValues: getLatestCharacterStateValues(params.character.id),
     longTermMemories: memResults ? formatLongTermMemories(memResults) : "",
     coreMemories: coreResults ? formatCoreMemories(coreResults) : "",
-    scheduleSummary: buildCalendarScheduleMarker("character", params.character.id, getWeekStartIso(now)),
+    scheduleSummary: buildCalendarScheduleMarker("character", params.character.id, getCharacterWeekStartIso(params.character.id, now)),
     currentSchedule: getCurrentCalendarScheduleForPrompt("character", params.character.id, now),
     customStickerNames: getCustomStickerNames(params.character.id),
     customStickerExample: getCustomStickerExample(params.character.id),
@@ -1140,8 +1139,9 @@ async function buildWeixinCloudPromptContext(params: {
     enableVision: params.apiConfig.enableImageRecognition === true,
     mediaReply: true,
     timeAware: params.chatAppSettings.timeAware !== false,
-    promptTimeZone: promptTimeContext.systemTimeZone,
-    promptTimestampIncludeZone: promptTimeContext.hasDifference,
+    // 和小手机一致：角色设了时区时，历史与新微信消息的时间戳都按角色当地时间写，不挂时区名
+    promptTimeZone: promptTimeContext.promptTimeZone,
+    promptTimestampIncludeZone: false,
     nativeToolHistory: usesNativeActions,
   };
   const shellCreatedAt = new Date().toISOString();

@@ -297,6 +297,7 @@ function applyTimeContextToMacroEngine(engine: MacroEngine, timeContext: Charact
     engine.characterTime = timeContext.characterTime;
     engine.characterTimeZone = timeContext.characterTimeZone;
     engine.characterWeekday = timeContext.characterWeekday;
+    engine.effectiveTimeZone = timeContext.hasDifference ? timeContext.promptTimeZone : "";
 }
 
 // ── Helper: normalize role string → LLMMessageRole ──
