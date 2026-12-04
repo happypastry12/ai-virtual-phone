@@ -38,13 +38,14 @@
 /* 聊天页里头部和消息区都是浮层：插画贴在头部下面，消息区顶部多留出插画的高度 */
 .chat-app .chat-room-wrapper .chat-scene-banner {
   position: absolute;
-  top: calc(var(--safe-area-top, 48px) + var(--page-header-content-height, 42px) + var(--chat-plugin-header-height, 0px));
+  /* 和头部用同一个安全区变量（刘海 / 灵动岛机型上比 48px 高） */
+  top: calc(var(--page-header-safe-top, 48px) + var(--page-header-content-height, 42px) + var(--chat-plugin-header-height, 0px));
   left: 0;
   right: 0;
   z-index: 9;
 }
 .chat-app .chat-room-wrapper[data-scene] > .page-body {
-  padding-top: calc(var(--safe-area-top, 48px) + var(--page-header-content-height, 42px) + var(--chat-plugin-header-height, 0px) + 176px + 18px);
+  padding-top: calc(var(--page-header-safe-top, 48px) + var(--page-header-content-height, 42px) + var(--chat-plugin-header-height, 0px) + 176px + 18px);
 }
 .chat-scene-art { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .chat-scene-banner::after {

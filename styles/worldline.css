@@ -380,15 +380,17 @@
   color: #5d5470;
   font-size: calc(11.5px * var(--app-text-scale, 1));
 }
+/* 头部的安全区高度是 --page-header-safe-top（刘海 / 灵动岛机型上比 48px 的 --safe-area-top 高），
+   这里要跟头部用同一个变量，否则横条会钻到头部下面被挡住一半 */
 .chat-app .chat-room-wrapper .chat-worldline-banner {
   position: absolute;
-  top: calc(var(--safe-area-top, 48px) + var(--page-header-content-height, 42px) + var(--chat-plugin-header-height, 0px));
+  top: calc(var(--page-header-safe-top, 48px) + var(--page-header-content-height, 42px) + var(--chat-plugin-header-height, 0px));
   left: 0;
   right: 0;
   z-index: 9;
 }
 .chat-app .chat-room-wrapper[data-worldline]:not([data-scene]) > .page-body {
-  padding-top: calc(var(--safe-area-top, 48px) + var(--page-header-content-height, 42px) + 36px + 26px + var(--chat-plugin-header-height, 0px));
+  padding-top: calc(var(--page-header-safe-top, 48px) + var(--page-header-content-height, 42px) + var(--chat-plugin-header-height, 0px) + 26px + 36px);
 }
 .chat-worldline-tag {
   padding: 1px 6px;
