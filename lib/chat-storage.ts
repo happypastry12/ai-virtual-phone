@@ -13,7 +13,7 @@ import { kvGet, kvSet, registerKvMigration } from "./kv-db";
 import { emitChatPluginEvent, runChatPluginTransformSync } from "./chat-plugin-hooks";
 import { parseAIResponse } from "./rich-message-parser";
 import { extractTextToolDirectiveText } from "./text-tool-protocol";
-import { filterWorldlineConflicts } from "./worldline/worldline-storage";
+import { filterWorldlineConflicts, isParcelMessage } from "./worldline/worldline-storage";
 
 export const DEFAULT_VISION_IMAGE_PROMPT_LIMIT = 1;
 export const MAX_VISION_IMAGE_PROMPT_LIMIT = 20;
@@ -365,6 +365,8 @@ export function getChatMessagePreview(msg: ChatMessage): string {
     if (msg.isRetracted) return (msg.role === "user" ? "你" : "对方") + "撤回了一条消息";
 
     if (msg.mediaType === "tool_result" || msg.mediaType === "tool_call") return "";
+    // 世界線ラボ的越境便：列表里显示寄的是什么，而不是笼统的 [卡片]
+    if (isParcelMessage(msg)) return `[越境便] ${msg.mediaData?.fanLaunch?.emoji ?? ""}${msg.mediaData?.fanTitle ?? ""}`;
     if (msg.mediaType === "quote" && msg.content) return msg.content;
     if (msg.mediaType === "music_notify") return msg.content;
     if (msg.mediaType === "memory_write_request") {

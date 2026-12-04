@@ -7,7 +7,7 @@
  */
 import { removeCharacterChatReferences } from "../character-chat-cleanup";
 import { createCharacter, loadCharacters, saveCharacters } from "../character-storage";
-import { asText, findCharacter, parseJsonObject, runCharacterTask } from "../character-task";
+import { asText, findCharacter, parseJsonObject, resolveTaskUserName, runCharacterTask } from "../character-task";
 import type { Character } from "../character-types";
 import {
     createCharacterWorldGroup,
@@ -20,21 +20,30 @@ import {
     addChatContact,
     createOrGetSession,
     loadChatContacts,
+    loadChatMessages,
     loadChatSessions,
     pushChatMessage,
     saveChatContacts,
     saveChatSessions,
+    type ChatMessage,
 } from "../chat-storage";
+import { recordFanEvent } from "../fan-events";
+import { requestBackgroundChatReply } from "../follow-up-service";
 import { deleteCharacterMemories } from "../memory-storage";
 import { loadMomentsConfig, saveMomentsConfig } from "../moments-storage";
 import { getCharacterBinding, loadBindingConfig, saveBindingConfig, setCharacterBinding } from "../settings-storage";
+import { addYumeItem } from "../yume/yume-storage";
 import type { BindingSlot } from "../settings-types";
 import { makeGlitchAvatar } from "./glitch-avatar";
 import {
+    buildParcelPart,
     getWorldlineOf,
+    isParcelMessage,
+    loadParcelReceipt,
     loadWorldlines,
     nextWorldlineLabel,
     removeWorldline,
+    saveParcelReceipt,
     saveWorldline,
     saveWorldlineChips,
     type WorldlineDiff,
@@ -344,4 +353,95 @@ export async function suggestWorldlineChips(baseId: string): Promise<string[]> {
     if (unique.length === 0) throw new Error("TA 一时没想出来……再试一次？");
     saveWorldlineChips(base.id, unique);
     return unique;
+}
+
+// ── 越境便：跨世界线互相寄小东西 ────────────────────────
+
+function worldlineSessionId(record: WorldlineRecord): string | null {
+    if (record.sessionId && loadChatSessions().some(session => session.id === record.sessionId)) return record.sessionId;
+    return loadChatSessions().find(session => !session.isGroup && session.contactId === record.characterId)?.id ?? null;
+}
+
+/** 开通越境便：TA 马上知道（记进短期记忆，聊天里留一行提示，接着让 TA 说点什么——会调用一次模型） */
+export function enableWorldlineDelivery(recordId: string): WorldlineRecord | null {
+    const record = loadWorldlines().find(item => item.id === recordId);
+    if (!record) return null;
+    if (record.deliveryAt) return record;
+    const saved = saveWorldline({ ...record, deliveryAt: new Date().toISOString() });
+    const userName = resolveTaskUserName(record.characterId);
+    recordFanEvent({
+        characterId: record.characterId,
+        feature: "worldline",
+        label: "越境便",
+        summary: `${userName}真的做出了能跨世界线寄东西的「越境便」，刚刚开通：从现在起你们可以互相寄小东西了。`,
+    });
+    const sessionId = worldlineSessionId(record);
+    if (sessionId) {
+        pushChatMessage({ sessionId, role: "system", content: "📦 越境便が開通しました", mediaType: "tool_notice" });
+        notifyChat(sessionId);
+        void requestBackgroundChatReply(sessionId).catch(error => console.warn("[worldline] follow-up failed", error));
+    }
+    return saved;
+}
+
+/** 从本线寄一件东西过去（TA 收到后会接着说点什么——会调用一次模型） */
+export function sendWorldlineParcel(recordId: string, input: { emoji: string; item: string; note: string }): ChatMessage {
+    const record = loadWorldlines().find(item => item.id === recordId);
+    if (!record) throw new Error("这条世界线已经关闭了。");
+    if (!record.deliveryAt) throw new Error("越境便还没开通。");
+    const name = input.item.trim();
+    if (!name) throw new Error("写一下要寄什么。");
+    const sessionId = worldlineSessionId(record);
+    if (!sessionId) throw new Error("找不到这条世界线的聊天。");
+    const part = buildParcelPart(`${input.emoji || ""}${name}`, input.note);
+    const message = pushChatMessage({ sessionId, role: "user", content: part.content, mediaType: part.mediaType, mediaData: part.mediaData });
+    notifyChat(sessionId);
+    void requestBackgroundChatReply(sessionId).catch(error => console.warn("[worldline] follow-up failed", error));
+    return message;
+}
+
+/** 收下 TA 寄来的东西：放进 TA 的「夢の跡」，TA 也会知道你收到了 */
+export function receiveWorldlineParcel(message: ChatMessage): { yumeItemId?: string } | null {
+    if (!isParcelMessage(message) || message.role !== "assistant") return null;
+    const existing = loadParcelReceipt(message.id);
+    if (existing) return existing;
+    const session = loadChatSessions().find(item => item.id === message.sessionId);
+    const record = session ? getWorldlineOf(session.contactId) : null;
+    const name = message.mediaData?.fanTitle || "包裹";
+    const note = message.mediaData?.fanBody || "";
+    const emoji = message.mediaData?.fanLaunch?.emoji || "📦";
+    const characterId = record?.characterId ?? session?.contactId;
+    let yumeItemId: string | undefined;
+    if (characterId) {
+        // 直接用包裹上的表情（夢の跡的像素图标什么 emoji 都能画；不套用模型选图标时的白名单）
+        yumeItemId = addYumeItem({
+            characterId,
+            name,
+            emoji,
+            category: "gift",
+            description: note || "越境便で届いた",
+            sourceKind: "worldline",
+            sourceLabel: `世界線 ${record?.label ?? ""} からの越境便`.replace("  ", " "),
+            sourceAt: message.createdAt,
+            quote: note || undefined,
+            dedupeKey: `parcel_${message.id}`,
+        })?.id;
+        recordFanEvent({
+            characterId,
+            feature: "worldline",
+            label: "越境便",
+            summary: `${resolveTaskUserName(characterId)}收下了你用越境便寄过去的「${name}」。`,
+        });
+    }
+    const receipt = { receivedAt: new Date().toISOString(), yumeItemId };
+    saveParcelReceipt(message.id, receipt);
+    return receipt;
+}
+
+/** 这条世界线寄过的所有包裹（新的在前） */
+export function listWorldlineParcels(recordId: string): ChatMessage[] {
+    const record = loadWorldlines().find(item => item.id === recordId);
+    const sessionId = record ? worldlineSessionId(record) : null;
+    if (!sessionId) return [];
+    return loadChatMessages(sessionId).filter(isParcelMessage).reverse();
 }

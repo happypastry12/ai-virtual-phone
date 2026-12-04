@@ -15,6 +15,7 @@ import { stripStateAndInnerForPrompt } from "./prompt-sanitizer";
 import { formatPromptTimestamp, getPromptTimestampOptionsForTimeContext, resolvePromptTimeAware, type PromptTimestampOptions } from "./prompt-time";
 import { formatCharacterRelationsForPrompt } from "./character-world-storage";
 import { formatWearingForPrompt } from "./wardrobe/wardrobe-storage";
+import { formatWorldlineForPrompt } from "./worldline/worldline-storage";
 import { buildCharacterTimeContext, buildGroupTimeContext, type CharacterTimeContext } from "./character-time";
 import { formatShoppingPaymentRequestHistory } from "./shopping-payment-request";
 import { buildGroupAdminBracketText } from "./group-admin";
@@ -416,7 +417,9 @@ function getMarkerContent(
         case "charDescription": {
             // 衣装柜里换上的衣装：今天穿什么，聊天、主页、回忆仓库都知道
             const wearing = formatWearingForPrompt(character.id);
-            return `You are ${character.name}.\n${character.persona}${wearing ? `\n\n${wearing}` : ""}`;
+            // 世界線ラボ的越境便：开通以后，世界线另一头的 TA 知道可以寄东西、怎么写
+            const parcel = formatWorldlineForPrompt(character.id);
+            return `You are ${character.name}.\n${character.persona}${wearing ? `\n\n${wearing}` : ""}${parcel ? `\n\n${parcel}` : ""}`;
         }
         case "charPersonality":
             return character.personality?.trim() || null;

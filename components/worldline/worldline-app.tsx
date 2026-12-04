@@ -11,6 +11,8 @@ import {
     WORLDLINE_DEFAULT_CHIPS,
     closeWorldline,
     describeShift,
+    enableWorldlineDelivery,
+    listWorldlineParcels,
     observeWorldline,
     pruneWorldlines,
     reobserveWorldline,
@@ -20,6 +22,7 @@ import {
 import {
     WORLDLINE_UPDATED_EVENT,
     getWorldlineOf,
+    loadParcelReceipt,
     loadWorldlineChips,
     loadWorldlines,
     nextWorldlineLabel,
@@ -93,6 +96,44 @@ function Silhouette() {
                 <path d={body} />
             </g>
         </svg>
+    );
+}
+
+/** 资料页里的「越境便」：没开通时开通，开通后看寄过的东西 */
+function ParcelSummary({ record, name, onChat }: { record: WorldlineRecord; name: string; onChat?: () => void }) {
+    const parcels = record.deliveryAt ? listWorldlineParcels(record.id) : [];
+    const sent = parcels.filter(message => message.role === "user").length;
+    const received = parcels.length - sent;
+    const opened = record.deliveryAt ? new Date(record.deliveryAt) : null;
+    return (
+        <section className="wl-card wl-parcel-summary">
+            <div className="wl-diff-head">
+                <b>📦 越境便</b>
+                <span className="wl-parcel-summary-state">{opened ? `${opened.getMonth() + 1}/${opened.getDate()} 开通` : "还没开通"}</span>
+            </div>
+            {opened ? (
+                <>
+                    <p className="wl-parcel-summary-stats">寄出 {sent} 件 · 收到 {received} 件</p>
+                    {parcels.slice(0, 4).map(message => {
+                        const incoming = message.role === "assistant";
+                        const state = incoming ? (loadParcelReceipt(message.id) ? "已收下" : "未收下") : "已寄出";
+                        return (
+                            <div key={message.id} className="wl-parcel-summary-row">
+                                <span>{incoming ? "↙" : "↗"}</span>
+                                <b>{message.mediaData?.fanLaunch?.emoji} {message.mediaData?.fanTitle}</b>
+                                <small>{state}</small>
+                            </div>
+                        );
+                    })}
+                    {onChat && <button type="button" className="wl-text-btn wl-parcel-summary-link" onClick={onChat}>去聊天里寄东西</button>}
+                </>
+            ) : (
+                <>
+                    <p className="wl-parcel-summary-desc">做好以后，你和世界線 {record.label} 的{name}就能互相寄小东西了（人和活物寄不了），收到的东西会放进 TA 的「夢の跡」。开通后 TA 会马上知道。</p>
+                    <button type="button" className="wl-soft-btn" onClick={() => enableWorldlineDelivery(record.id)}>开通越境便</button>
+                </>
+            )}
+        </section>
     );
 }
 
@@ -294,6 +335,7 @@ export function WorldlineApp({ onClose, onNotice }: Props) {
                             </table>
                         </section>
                     )}
+                    <ParcelSummary record={record} name={name} onChat={sessionId ? () => openChatAt(sessionId) : undefined} />
                     {error && <p className="wl-error">{error}</p>}
                     <button type="button" className="wl-primary" disabled={!sessionId} onClick={() => sessionId && openChatAt(sessionId)}>
                         <MessageCircle size={18} />去这条世界线聊天
