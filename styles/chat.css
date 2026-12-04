@@ -63,7 +63,7 @@
    贴在固定头部正下方。消息区 padding-top 额外加了插件条高度变量，避免遮住首条消息。 */
 .chat-app .chat-room-wrapper .chat-plugin-header {
   position: absolute;
-  top: calc(var(--safe-area-top, 48px) + var(--page-header-content-height, 42px));
+  top: calc(var(--page-header-safe-top, 48px) + var(--page-header-content-height, 42px));
   left: 0;
   right: 0;
   z-index: 9;
