@@ -14,6 +14,7 @@ import type { StateValue } from "./chat-storage";
 import { parseStateValues, mergeStateValues } from "./state-value-parser";
 import { stripActionShells } from "./action-parser";
 import { stripTextToolDirectives } from "./text-tool-protocol";
+import { buildParcelPart } from "./worldline/worldline-storage";
 import {
     formatCustomAppDirectiveSummary,
     getCustomAppDirectiveSyntaxHead,
@@ -117,6 +118,11 @@ const RICH_PATTERNS: {
                 paymentRequestedAt: new Date().toISOString(),
             },
         }),
+    },
+    {
+        // 世界線ラボ「越境便」：[越境便:东西:留言]——世界线另一头寄来的小东西（留言可省）
+        regex: new RegExp(`\\[越境便${C}([^\\]：:]+)(?:${C}([^\\]]*))?\\]`),
+        build: (m) => buildParcelPart(m[1], m[2]),
     },
     {
         // 群聊赠礼：[礼物:商品名:收礼人]，兼容旧格式：[礼物:商品名:送给收礼人]

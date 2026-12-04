@@ -58,7 +58,8 @@ import { PhonePeekModal } from "@/components/chat/phone-peek-modal";
 import { ChatSceneBanner, ChatSceneEndingView, ChatScenePicker } from "@/components/chat/chat-scene";
 import { CHAT_SCENES, CHAT_SCENE_PICKER_EVENT, CHAT_SCENE_UPDATED_EVENT, clearChatSceneEnding, consumeChatScenePickerRequest, getActiveChatScene, getChatSceneEnding, type ActiveChatScene, type ChatSceneEnding } from "@/lib/chat-scene";
 import { beginChatScene, endChatScene, keepChatSceneNote, runChatSceneNote } from "@/lib/chat-scene-engine";
-import { getWorldlineOf } from "@/lib/worldline/worldline-storage";
+import { WORLDLINE_UPDATED_EVENT, getWorldlineOf } from "@/lib/worldline/worldline-storage";
+import { WorldlineParcelSheet } from "@/components/worldline/parcel-sheet";
 import { CHAT_JUMP_EVENT, consumeChatJump, openAppWith, peekChatJump } from "@/lib/app-launch";
 import { collectChatMessageToYume } from "@/lib/yume/yume-engine";
 import { setDebugChatState } from "@/lib/debug-store";
@@ -1155,7 +1156,16 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
     // 场景模式（喫煙所等）：进行中的场景、结束画面（都以共享数据为准，迷你聊天窗里也同步）
     const [activeScene, setActiveScene] = useState<ActiveChatScene | null>(() => (session.isGroup ? null : getActiveChatScene(session.id, { includeExpired: true })));
     // 世界線ラボ派生出来的角色：顶部标一条「世界線 β · 记忆不和本线共享」
-    const worldline = useMemo(() => (session.isGroup ? null : getWorldlineOf(session.contactId)), [session.contactId, session.isGroup]);
+    const [worldlineVersion, setWorldlineVersion] = useState(0);
+    useEffect(() => {
+        const bump = () => setWorldlineVersion(value => value + 1);
+        window.addEventListener(WORLDLINE_UPDATED_EVENT, bump);
+        return () => window.removeEventListener(WORLDLINE_UPDATED_EVENT, bump);
+    }, []);
+    // worldlineVersion：越境便开通等改动后重新读
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const worldline = useMemo(() => (session.isGroup ? null : getWorldlineOf(session.contactId)), [session.contactId, session.isGroup, worldlineVersion]);
+    const [parcelSheetOpen, setParcelSheetOpen] = useState(false);
     const [sceneEnding, setSceneEnding] = useState<ChatSceneEnding | null>(() => (session.isGroup ? null : getChatSceneEnding(session.id)));
     const [transferTarget, setTransferTarget] = useState<Character | null>(null);
     // Media detail modal (red packet / transfer detail view)
@@ -5552,7 +5562,14 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
                 <div className="chat-worldline-banner chat-room-main-pane">
                     <span className="chat-worldline-tag">WORLD {worldline.label}</span>
                     <span>世界線 {worldline.label} · 记忆不和本线共享</span>
+                    {/* 越境便：跨世界线互相寄小东西（没开通时先「作る」） */}
+                    <button type="button" className="chat-worldline-parcel-btn" onClick={() => setParcelSheetOpen(true)} data-enabled={worldline.deliveryAt ? "" : undefined}>
+                        📦 {worldline.deliveryAt ? "越境便" : "作る"}
+                    </button>
                 </div>
+            )}
+            {worldline && parcelSheetOpen && (
+                <WorldlineParcelSheet record={worldline} characterName={character?.name ?? "TA"} onClose={() => setParcelSheetOpen(false)} />
             )}
             {activeScene && !session.isGroup && (
                 <ChatSceneBanner

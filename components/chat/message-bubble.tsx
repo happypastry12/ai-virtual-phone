@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef, useMemo, memo } from "react";
 import { findCustomStickerByName, resolveCustomStickerUrl } from "@/lib/custom-sticker-storage";
 import { isMediaStoreRef, loadMediaObjectUrl } from "@/lib/media-cache-storage";
 import { PRANK_OPEN_EVENT, PRANK_UPDATED_EVENT, findPrank } from "@/lib/prank/prank-storage";
+import { WorldlineParcelCard } from "@/components/worldline/parcel-card";
 import { getChatImageFromIndexedDB } from "@/lib/chat-asset-storage";
 import { ChatMessage, createOrGetSession, loadChatSessions, updateMessageMediaStatus, updateMessageMediaData } from "@/lib/chat-storage";
 import { resolveContactCard } from "@/lib/contact-card";
@@ -1258,6 +1259,7 @@ function FanCardBubble({ msg }: { msg: ChatMessage }) {
     const d = msg.mediaData;
     const feature = d?.fanFeature || "";
     if (feature === "prank") return <PrankLinkCard msg={msg} />;
+    if (feature === "worldline" && d?.fanLaunch?.parcel === "1") return <WorldlineParcelCard msg={msg} />;
     const canOpen = Boolean(d?.fanAppId);
     return (
         <div

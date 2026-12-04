@@ -410,3 +410,178 @@
 .chat-room-wrapper[data-worldline] .page-header .page-title {
   text-shadow: -1px 0 rgba(255, 45, 120, 0.55), 1px 0 rgba(39, 216, 255, 0.55);
 }
+
+/* ── 越境便：跨世界线互相寄小东西 ── */
+.chat-worldline-parcel-btn {
+  flex: none;
+  height: 20px;
+  padding: 0 8px;
+  border: 1px dashed rgba(70, 52, 110, 0.45);
+  border-radius: 999px;
+  background: transparent;
+  color: #4b3a7a;
+  font-size: calc(11px * var(--app-text-scale, 1));
+  font-weight: 700;
+  line-height: 18px;
+  cursor: pointer;
+}
+.chat-worldline-parcel-btn[data-enabled] { border: 0; background: #1d1a2c; color: #7dffb0; line-height: 20px; }
+
+.wl-parcel {
+  width: 236px;
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--c-card, #fff);
+  cursor: default;
+}
+.wl-parcel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: #1d1a2c;
+  color: #d9d3ea;
+}
+.wl-parcel-kicker {
+  color: #7dffb0;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, monospace;
+  font-size: calc(11px * var(--app-text-scale, 1));
+  font-weight: 800;
+  letter-spacing: 0.14em;
+}
+.wl-parcel-route {
+  font-size: calc(11px * var(--app-text-scale, 1));
+  text-shadow: -1px 0 rgba(255, 45, 120, 0.55), 1px 0 rgba(39, 216, 255, 0.55);
+}
+.wl-parcel[data-direction="out"] .wl-parcel-head { background: #3d3470; }
+.wl-parcel-main { display: flex; align-items: center; gap: 12px; padding: 12px 12px 8px; }
+.wl-parcel-icon {
+  width: 52px;
+  height: 52px;
+  flex: none;
+  padding: 7px;
+  border-radius: 12px;
+  background: repeating-linear-gradient(0deg, rgba(61, 52, 112, 0.06) 0 1px, transparent 1px 4px), #efedf6;
+  image-rendering: pixelated;
+}
+.wl-parcel-text { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.wl-parcel-text b { color: var(--c-text-title, #2a2638); font-size: calc(15px * var(--app-text-scale, 1)); line-height: 1.35; overflow-wrap: anywhere; }
+.wl-parcel-text span { color: #6d6780; font-size: calc(12.5px * var(--app-text-scale, 1)); line-height: 1.5; overflow-wrap: anywhere; }
+.wl-parcel-times {
+  padding: 0 12px 10px;
+  color: #9a95a8;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, monospace;
+  font-size: calc(10.5px * var(--app-text-scale, 1));
+}
+.wl-parcel-receive {
+  display: block;
+  width: calc(100% - 24px);
+  height: 36px;
+  margin: 0 12px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: #3d3470;
+  color: #fff;
+  font-size: calc(14px * var(--app-text-scale, 1));
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+.wl-parcel-done,
+.wl-parcel-status {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 12px 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #2f8f5b;
+  font-size: calc(12px * var(--app-text-scale, 1));
+  font-weight: 700;
+  text-align: left;
+}
+.wl-parcel-done { cursor: pointer; }
+
+/* 寄东西的面板 */
+.wl-sheet-mask {
+  position: absolute;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: flex-end;
+  background: rgba(20, 14, 30, 0.45);
+}
+.wl-sheet {
+  width: 100%;
+  max-height: 86%;
+  overflow-y: auto;
+  padding: 14px 16px calc(18px + env(safe-area-inset-bottom, 0px));
+  border-radius: 22px 22px 0 0;
+  background: #f3f2f7;
+  color: #2a2638;
+  animation: wl-sheet-up 0.22s ease-out both;
+}
+@keyframes wl-sheet-up { from { transform: translateY(30px); opacity: 0; } to { transform: none; opacity: 1; } }
+.wl-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.wl-sheet-head div { display: flex; flex-direction: column; gap: 2px; }
+.wl-sheet-head b { font-size: calc(17px * var(--app-text-scale, 1)); }
+.wl-sheet-head small { color: #8a849a; font-size: calc(11.5px * var(--app-text-scale, 1)); }
+.wl-sheet-build { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.wl-sheet-box { width: 72px; height: 72px; image-rendering: pixelated; }
+.wl-sheet-build p { margin: 0; color: #4a4560; font-size: calc(13px * var(--app-text-scale, 1)); line-height: 1.7; }
+.wl-sheet-note { margin: 0; color: #9a95a8; font-size: calc(11.5px * var(--app-text-scale, 1)); text-align: center; }
+.wl-sheet-send { display: flex; flex-direction: column; gap: 10px; }
+.wl-sheet-emojis { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.wl-sheet-emojis::-webkit-scrollbar { display: none; }
+.wl-sheet-emojis button {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  padding: 6px;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  background: #fff;
+  cursor: pointer;
+}
+.wl-sheet-emojis button.is-on { border-color: #3d3470; background: #ecebf6; }
+.wl-sheet-emojis img { width: 100%; height: 100%; image-rendering: pixelated; }
+.wl-sheet-input {
+  width: 100%;
+  padding: 11px 13px;
+  border: 0;
+  border-radius: 12px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  font-size: calc(14px * var(--app-text-scale, 1));
+  outline: none;
+}
+.wl-sheet-log { margin: 4px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.wl-sheet-log li { display: flex; align-items: baseline; gap: 8px; font-size: calc(12.5px * var(--app-text-scale, 1)); }
+.wl-sheet-dir { color: #7a3a63; font-weight: 800; }
+.wl-sheet-item { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wl-sheet-when { flex: none; color: #9a95a8; font-size: calc(11px * var(--app-text-scale, 1)); }
+
+/* 资料页里的越境便 */
+.wl-parcel-summary-state { color: #7a3a63; font-size: calc(12px * var(--app-text-scale, 1)); }
+.wl-parcel-summary-stats { margin: 4px 0 8px; color: #6d6780; font-size: calc(12.5px * var(--app-text-scale, 1)); }
+.wl-parcel-summary-row { display: flex; align-items: baseline; gap: 8px; padding: 5px 0; font-size: calc(13px * var(--app-text-scale, 1)); }
+.wl-parcel-summary-row span { color: #7a3a63; font-weight: 800; }
+.wl-parcel-summary-row b { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wl-parcel-summary-row small { flex: none; color: #9a95a8; font-size: calc(11.5px * var(--app-text-scale, 1)); }
+.wl-parcel-summary-desc { margin: 4px 0 10px; color: #6d6780; font-size: calc(12.5px * var(--app-text-scale, 1)); line-height: 1.6; }
+.wl-parcel-summary-link { display: block; margin: 6px auto 0; }
+.wl-soft-btn {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  border: 0;
+  border-radius: 999px;
+  background: #ecebf2;
+  color: #3d3470;
+  font-size: calc(13.5px * var(--app-text-scale, 1));
+  font-weight: 700;
+  cursor: pointer;
+}
