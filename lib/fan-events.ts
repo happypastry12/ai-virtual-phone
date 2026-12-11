@@ -9,7 +9,7 @@ import { kvGet, kvSet } from "./kv-db";
 const FAN_EVENTS_KEY = "ai_phone_fan_events_v1";
 const MAX_EVENTS = 400;
 
-export type FanFeatureId = "homepage" | "standby" | "smoking" | "storage" | "birthday" | "pcpeek" | "worldline" | "wardrobe" | "prank";
+export type FanFeatureId = "homepage" | "standby" | "smoking" | "storage" | "birthday" | "pcpeek" | "worldline" | "wardrobe" | "prank" | "otodoke";
 
 export type FanEvent = {
     id: string;

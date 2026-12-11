@@ -23,7 +23,7 @@ import remarkGfm from "remark-gfm";
 import remarkCjkFriendly from "remark-cjk-friendly";
 import remarkBreaks from "remark-breaks";
 import { createPortal } from "react-dom";
-import { Archive, Blocks, Cake, Eye, Gamepad2, Ghost, Globe, Maximize2, Monitor, Moon, ReceiptText, Shirt, Smartphone, Sparkles } from "lucide-react";
+import { Archive, Blocks, Cake, Eye, Gamepad2, Ghost, Globe, Maximize2, Monitor, Moon, Package, ReceiptText, Shirt, Smartphone, Sparkles } from "lucide-react";
 import { openAppWith } from "@/lib/app-launch";
 import { retryChatGeneratedImage } from "@/lib/generated-image-retry";
 import { hasCharacterReferenceImage } from "@/lib/image-generation-service";
@@ -1195,6 +1195,7 @@ const FAN_CARD_ICONS: Record<string, React.ReactNode> = {
     worldline: <Sparkles size={20} strokeWidth={1.75} />,
     wardrobe: <Shirt size={20} strokeWidth={1.75} />,
     prank: <Ghost size={20} strokeWidth={1.75} />,
+    otodoke: <Package size={20} strokeWidth={1.75} />,
 };
 
 /** 卡片配图：衣装柜里用户上传的立绘存在媒体库里，要先取出来 */

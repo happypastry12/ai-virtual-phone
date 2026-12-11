@@ -16,6 +16,7 @@ import { formatPromptTimestamp, getPromptTimestampOptionsForTimeContext, resolve
 import { formatCharacterRelationsForPrompt } from "./character-world-storage";
 import { formatWearingForPrompt } from "./wardrobe/wardrobe-storage";
 import { formatWorldlineForPrompt } from "./worldline/worldline-storage";
+import { formatOtodokeGiftsForPrompt } from "./otodoke/otodoke-storage";
 import { buildCharacterTimeContext, buildGroupTimeContext, type CharacterTimeContext } from "./character-time";
 import { formatShoppingPaymentRequestHistory } from "./shopping-payment-request";
 import { buildGroupAdminBracketText } from "./group-admin";
@@ -419,7 +420,9 @@ function getMarkerContent(
             const wearing = formatWearingForPrompt(character.id);
             // 世界線ラボ的越境便：开通以后，世界线另一头的 TA 知道可以寄东西、怎么写
             const parcel = formatWorldlineForPrompt(character.id);
-            return `You are ${character.name}.\n${character.persona}${wearing ? `\n\n${wearing}` : ""}${parcel ? `\n\n${parcel}` : ""}`;
+            // おとどけ：用户网购送来的东西和现在的使用状况，聊天时 TA 知道自己手边有什么
+            const gifts = formatOtodokeGiftsForPrompt(character.id);
+            return `You are ${character.name}.\n${character.persona}${wearing ? `\n\n${wearing}` : ""}${parcel ? `\n\n${parcel}` : ""}${gifts ? `\n\n${gifts}` : ""}`;
         }
         case "charPersonality":
             return character.personality?.trim() || null;
