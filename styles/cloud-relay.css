@@ -1,0 +1,165 @@
+/* 离线推送 → Cloudflare 中继设置页 */
+
+.cloud-relay-page .menu-item.cloud-relay-stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  cursor: default;
+}
+
+.cloud-relay-page .menu-item.cloud-relay-intro,
+.cloud-relay-page .menu-item.cloud-relay-tips,
+.cloud-relay-page .menu-item.cloud-relay-job,
+.cloud-relay-page .menu-item.cloud-relay-stats {
+  cursor: default;
+}
+
+.cloud-relay-page .menu-item.cloud-relay-intro {
+  align-items: flex-start;
+}
+
+.cloud-relay-secret-row,
+.cloud-relay-test-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cloud-relay-secret {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--c-input);
+  color: var(--c-text-title);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: calc(12px*var(--app-text-scale,1));
+  letter-spacing: 0.02em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cloud-relay-small-btn {
+  gap: 5px !important;
+  padding: 6px 11px !important;
+  font-size: calc(12px*var(--app-text-scale,1)) !important;
+  white-space: nowrap;
+}
+
+.cloud-relay-deploy-btn {
+  justify-content: center;
+  gap: 6px;
+  text-decoration: none;
+}
+
+.cloud-relay-result {
+  flex: 1 1 160px;
+  min-width: 0;
+  font-size: calc(11.5px*var(--app-text-scale,1));
+  line-height: 1.45;
+}
+
+.cloud-relay-result.is-ok {
+  color: var(--c-success);
+  font-weight: 600;
+}
+
+.cloud-relay-result.is-error {
+  color: var(--c-danger);
+}
+
+.cloud-relay-hint {
+  color: var(--c-text-title);
+}
+
+.cloud-relay-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cloud-relay-refresh {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-top: 6px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--c-text);
+  cursor: pointer;
+}
+
+.cloud-relay-page .menu-item.cloud-relay-stats {
+  gap: 16px;
+  flex-wrap: wrap;
+  font-size: calc(11.5px*var(--app-text-scale,1));
+  color: var(--c-text);
+  padding-top: 14px;
+  padding-bottom: 14px;
+}
+
+.cloud-relay-stats b {
+  color: var(--c-text-title);
+  font-weight: 700;
+}
+
+.cloud-relay-page .menu-item.cloud-relay-job {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  padding-top: 14px;
+  padding-bottom: 14px;
+}
+
+.cloud-relay-job-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cloud-relay-job-head .menu-label {
+  font-weight: 600;
+}
+
+.cloud-relay-status {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: calc(10.5px*var(--app-text-scale,1));
+  font-weight: 600;
+  color: var(--c-text);
+  background: color-mix(in srgb, var(--c-text) 12%, transparent);
+  white-space: nowrap;
+}
+
+.cloud-relay-status.is-done {
+  color: var(--c-success);
+  background: color-mix(in srgb, var(--c-success) 13%, transparent);
+}
+
+.cloud-relay-status.is-failed {
+  color: var(--c-danger);
+  background: color-mix(in srgb, var(--c-danger) 12%, transparent);
+}
+
+.cloud-relay-status.is-running,
+.cloud-relay-status.is-pending {
+  color: var(--c-warning);
+  background: color-mix(in srgb, var(--c-warning) 13%, transparent);
+}
+
+.cloud-relay-job-time {
+  margin-left: auto;
+  font-size: calc(10.5px*var(--app-text-scale,1));
+  color: var(--c-text);
+  white-space: nowrap;
+}
+
+.cloud-relay-page .menu-item.cloud-relay-tips {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}

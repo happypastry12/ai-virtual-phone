@@ -27,6 +27,8 @@ import type { Character } from "@/lib/character-types";
 import { requestNotificationPermission } from "@/lib/browser-notification";
 import { disableOfflinePush, enableOfflinePush, getOfflinePushState, isShellEnvironment, loadPushQuietHours, savePushQuietHours, sendTestOfflinePush, type OfflinePushState } from "@/lib/push-client";
 import { isPersonalPushCloudActive, setPersonalPushCloudScheduled } from "@/lib/personal-push-cloud";
+import { loadCloudRelayConfig } from "@/lib/cloud-relay";
+import { CloudRelaySettingsPage } from "./cloud-relay-settings-page";
 import { loadPushCloudScheduled, savePushCloudScheduled } from "@/lib/cloud-deploy-status";
 import { armIdleReconnectBailout, armTimedWakeBailout, cancelBailoutKey, cancelBailoutPrefix } from "@/lib/push-bailout-client";
 import { loadTimedWakeSchedules, makeTimedWakeId, removeTimedWakeSchedule, saveTimedWakeSchedule, type TimedWakeSchedule } from "@/lib/timed-wake-storage";
@@ -39,6 +41,7 @@ import { ProactivitySettingsPage } from "./proactivity-settings-page";
 import {
     Loader2,
     Bell,
+    CloudCog,
     CloudUpload,
     ChevronRight,
     Clock,
@@ -1193,6 +1196,10 @@ function OfflinePushSettingsPage({ onBack }: { onBack: () => void }) {
     const [pushCloudScheduled, setPushCloudScheduled] = useState(() => loadPushCloudScheduled());
     const [pushScheduleBusy, setPushScheduleBusy] = useState(false);
     const [pushScheduleHint, setPushScheduleHint] = useState("");
+    const [relayConfig, setRelayConfig] = useState(() => loadCloudRelayConfig());
+    const [showRelaySettings, setShowRelaySettings] = useState(false);
+    const relayActive = relayConfig.enabled && Boolean(relayConfig.url && relayConfig.secret);
+    const relayConnected = Boolean(relayConfig.verifiedAt && relayConfig.url);
 
     const handleTogglePushCloudSchedule = async (enabled: boolean) => {
         if (pushScheduleBusy) return;
@@ -1364,6 +1371,19 @@ function OfflinePushSettingsPage({ onBack }: { onBack: () => void }) {
         return `${remain}（${absolute}）`;
     };
 
+    // 中继设置是整页替换（page-shell 是 flex 子项，叠两个会各占一半高度）
+    if (showRelaySettings) {
+        return (
+            <CloudRelaySettingsPage
+                onBack={() => {
+                    setShowRelaySettings(false);
+                    setRelayConfig(loadCloudRelayConfig());
+                    void getOfflinePushState().then(setOfflinePushState);
+                }}
+            />
+        );
+    }
+
     return (
       <>
         <PageShell title="离线推送" onBack={onBack} className="absolute inset-0 z-[100]">
@@ -1374,10 +1394,32 @@ function OfflinePushSettingsPage({ onBack }: { onBack: () => void }) {
                         <div className="menu-group">
                             <div className="menu-item" style={{ alignItems: "stretch", flexDirection: "column", gap: 10 }}>
                                 <div className="flex items-start gap-3">
+                                    <ProfileSettingsIcon icon={CloudCog} color={BINDING_ACCENTS.voice} />
+                                    <div className="menu-label-group">
+                                        <span className="menu-label">Cloudflare 中继（推荐）</span>
+                                        <span className="menu-desc">切后台时正在写的回复立刻交给云端写完；关着小手机也会按时主动发消息</span>
+                                    </div>
+                                </div>
+                                <div className="flex items-center gap-3">
+                                    <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${relayActive ? "bg-green-500" : relayConnected ? "bg-amber-400" : "bg-black/20"}`} />
+                                    <span className="menu-label flex-1">{relayActive ? "已启用" : relayConnected ? "已连接，未启用" : "未设置"}</span>
+                                    <button
+                                        type="button"
+                                        className="ui-btn ui-btn-outline shrink-0 whitespace-nowrap !gap-1.5 !px-3 !text-[12px]"
+                                        onClick={() => setShowRelaySettings(true)}
+                                    >
+                                        <CloudCog size={14} /> {relayActive ? "管理" : "去设置"}
+                                    </button>
+                                </div>
+                            </div>
+                            <div className="menu-item" style={{ alignItems: "stretch", flexDirection: "column", gap: 10 }}>
+                                <div className="flex items-start gap-3">
                                     <ProfileSettingsIcon icon={CloudUpload} color={BINDING_ACCENTS.api} />
                                     <div className="menu-label-group">
                                         <span className="menu-label">部署到我的 Supabase</span>
-                                        <span className="menu-desc">离线预约、生成和回传使用你自己的 Supabase</span>
+                                        <span className="menu-desc">{relayActive
+                                            ? "已启用中继：聊天的离线任务改由中继执行；现实桥、屏幕速聊、快捷动作仍走 Supabase"
+                                            : "离线预约、生成和回传使用你自己的 Supabase"}</span>
                                     </div>
                                 </div>
                                 <div className="flex items-center gap-3">

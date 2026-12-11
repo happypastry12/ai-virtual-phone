@@ -71,6 +71,13 @@ async function cacheFirst(request) {
 }
 
 // 离线推送：App 被杀后由系统唤起 SW 弹通知。payload 由服务端 JSON 编码。
+// WebKit（iPhone / iPad 主屏幕 App、Mac Safari）规定每条推送都必须弹出通知：
+// 页面开着时把通知吞掉会被记成「静默推送」，累计 3 次系统就把订阅作废。
+const MUST_SHOW_EVERY_PUSH = (() => {
+  const ua = (self.navigator && self.navigator.userAgent) || "";
+  return /AppleWebKit/.test(ua) && !/Chrome\/|Chromium\//.test(ua);
+})();
+
 self.addEventListener("push", (event) => {
   let data = {};
   try {
@@ -91,10 +98,10 @@ self.addEventListener("push", (event) => {
       const visible = windows.filter((client) => client.visibilityState === "visible");
       if (visible.length > 0) {
         visible.forEach((client) => client.postMessage({ type: "push_outbox_ready" }));
-        return;
+        if (!MUST_SHOW_EVERY_PUSH) return;
       }
     }
-    // 来电推送：页面可见时直接进页面振铃（来电横幅），不弹系统通知
+    // 来电推送：页面可见时直接进页面振铃（来电横幅），不弹系统通知（WebKit 上仍须弹）
     if (notificationData.type === "incoming_call") {
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       const visible = windows.filter((client) => client.visibilityState === "visible");
@@ -105,7 +112,7 @@ self.addEventListener("push", (event) => {
           callTs: notificationData.callTs || 0,
         }));
         visible.forEach((client) => client.postMessage({ type: "push_outbox_ready" }));
-        return;
+        if (!MUST_SHOW_EVERY_PUSH) return;
       }
     }
     await self.registration.showNotification(title, {

@@ -1,0 +1,28 @@
+# 小手机 · 云端中继（Cloudflare Workers + Durable Objects，免费档可用）
+# 一键部署见 README.md；手动部署：npm install && npx wrangler deploy
+name = "ai-phone-relay"
+main = "src/worker.js"
+compatibility_date = "2025-06-01"
+workers_dev = true
+
+# 唯一的状态中心：预约任务 / 回传箱 / 推送订阅都存在它的 SQLite 里，到点靠闹钟唤醒。
+# SQLite 版 Durable Object 在 Workers 免费档可用，部署时自动创建，无需手动建任何资源。
+[[durable_objects.bindings]]
+name = "RELAY"
+class_name = "RelayHub"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RelayHub"]
+
+# 看门狗：每 10 分钟清理过期数据、确认闹钟没丢（任务本身靠闹钟准点触发，不靠它）。
+[triggers]
+crons = ["*/10 * * * *"]
+
+# 在 Cloudflare 面板里能看到运行日志，排查问题用。
+[observability]
+enabled = true
+
+# 密钥不写在这里：部署页会提示填写 RELAY_SECRET（见 .dev.vars.example），
+# 之后也能在面板 → 这个 Worker → 设置 → 变量和机密 里修改。
+# 可选变量 DAILY_CAP：每天最多云端生成多少条（默认 300）。

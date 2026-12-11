@@ -28,3 +28,8 @@ tools/weixin-local-assistant/config.txt
 *.ts.net.crt
 *.ts.net.key
 /public/models/world-builder/
+
+# Cloudflare 中继本地调试产物
+cloud-relay/.wrangler/
+cloud-relay/.dev.vars
+cloud-relay/node_modules/

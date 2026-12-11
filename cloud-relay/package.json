@@ -1,0 +1,28 @@
+{
+  "name": "ai-phone-relay",
+  "version": "1.0.0",
+  "private": true,
+  "description": "小手机云端中继：切后台时接管 AI 回复，关着网站也能按时主动发消息并推送。",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev"
+  },
+  "devDependencies": {
+    "wrangler": "^4.20.0"
+  },
+  "cloudflare": {
+    "label": "小手机 · 云端中继",
+    "products": ["Workers", "Durable Objects"],
+    "categories": ["ai"],
+    "bindings": {
+      "RELAY_SECRET": {
+        "description": "中继密钥：自己定一串随机字符（小手机设置页可以一键生成并复制），小手机里要填同一串。"
+      },
+      "RELAY": {
+        "description": "存放预约任务、回传消息和推送订阅的 Durable Object，会自动创建。"
+      }
+    }
+  }
+}

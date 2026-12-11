@@ -3,12 +3,14 @@
 // App 被杀则由服务端 cron 到点接管生成并推送。组装用的就是前台同一条
 // buildChatPromptMessages → buildProviderRequest 链路，零新逻辑。
 
-import { bgSetInterval } from "./bg-timer";
+import { bgSetInterval, bgSetTimeout } from "./bg-timer";
 import { buildChatPromptMessages } from "./chat-engine";
 import { buildProviderRequest, toLlmRequestMessages, type LlmRequestPayload } from "./llm-provider-adapter";
-import { loadChatMessages, loadChatSessions, loadFollowUpSchedule, type ChatMessage, type ChatSession } from "./chat-storage";
+import { loadAllFollowUpSchedules, loadChatMessages, loadChatSessions, loadFollowUpSchedule, type ChatMessage, type ChatSession } from "./chat-storage";
 import { hasAccountPushSubscription, isWithinPushQuietHours, loadPushQuietHours, peekAccountPushSubscribed } from "./push-client";
 import { isPersonalPushCloudActive, pushJobsFetch } from "./personal-push-cloud";
+import { isCloudRelayActive, relayFetch, sendRelayRunNow } from "./cloud-relay";
+import { clearCloudReplyPending } from "./cloud-reply-pending";
 import {
     buildOfflineShortcutContinuation,
     maybeAppendShortcutCapability,
@@ -87,9 +89,41 @@ export type BailoutArmResult =
     | { ok: true }
     | { ok: false; reason: string };
 
+export type OfflineJobBackend = "relay" | "supabase";
+
+/** 聊天离线任务的执行后端：启用了 Cloudflare 中继就走中继，否则走个人 Supabase。 */
+export function getOfflineJobBackend(): OfflineJobBackend | null {
+    if (typeof window === "undefined") return null;
+    if (isCloudRelayActive()) return "relay";
+    if (isPersonalPushCloudActive()) return "supabase";
+    return null;
+}
+
 function bailoutEnabled(): boolean {
-    // 离线任务只写用户自己的个人云；单机自部署与账号站点使用同一链路。
-    return typeof window !== "undefined" && isPersonalPushCloudActive();
+    return getOfflineJobBackend() !== null;
+}
+
+/** 中继不要求推送订阅：没订阅也照样到点生成、存进回传箱，打开小手机就能看到。
+ *  Supabase 版沿用原来的订阅门控（它的执行器没订阅时直接跳过生成）。 */
+async function canArmOfflineJobs(): Promise<boolean> {
+    const backend = getOfflineJobBackend();
+    if (backend === "relay") return true;
+    if (backend === "supabase") return hasAccountPushSubscription();
+    return false;
+}
+
+/** Supabase 版账号没订阅时从没挂过单，撤销请求可以省掉。 */
+function canSkipCancel(): boolean {
+    return getOfflineJobBackend() === "supabase" && peekAccountPushSubscribed() === false;
+}
+
+export function offlineJobsFetch(init: RequestInit): Promise<Response> {
+    return getOfflineJobBackend() === "relay" ? relayFetch("jobs", init) : pushJobsFetch(init);
+}
+
+/** 现实桥快捷动作、真实微信通道只在 Supabase 版里有执行链路；中继任务不注入这些能力。 */
+export function offlineJobsSupportBridgeExtras(): boolean {
+    return getOfflineJobBackend() === "supabase";
 }
 
 function resolveTimedWakeElapsedMinutes(schedule: TimedWakeSchedule, history: ChatMessage[]): number {
@@ -105,7 +139,7 @@ function resolveTimedWakeElapsedMinutes(schedule: TimedWakeSchedule, history: Ch
 export function startBailoutHeartbeat(triggerKey: string): () => void {
     if (!bailoutEnabled()) return () => undefined;
     const beat = () => {
-        void pushJobsFetch({
+        void offlineJobsFetch({
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ triggerKey }),
@@ -114,12 +148,95 @@ export function startBailoutHeartbeat(triggerKey: string): () => void {
     return bgSetInterval(beat, HEARTBEAT_INTERVAL_MS);
 }
 
-export type ReplyBailoutHandle = { settle: () => void };
+export type ReplyBailoutHandle = {
+    triggerKey: string;
+    armAt: string;
+    backend: OfflineJobBackend;
+    /** 本地生成结束（成功/用户中止/接口报错）：撤销云端任务。 */
+    settle: () => void;
+    /** 切到后台：请云端立刻接管（任务保留，本地照常继续）。 */
+    handoff: () => void;
+    /** 本地生成断了、交给云端：停心跳、保留任务，并确保云端立即开跑。 */
+    keepForCloud: () => void;
+    /** 这次生成期间页面是否进过后台。 */
+    wasHidden: () => boolean;
+};
+
+type ActiveReplyBailout = {
+    handle: ReplyBailoutHandle;
+    handoffOnHide: boolean;
+    markHidden: () => void;
+    cancelHiddenTimer: (() => void) | null;
+};
+
+/** 正在本地生成、挂着云端保险单的回复（按 triggerKey）。 */
+const activeReplyBailouts = new Map<string, ActiveReplyBailout>();
+let replyHandoffHookInstalled = false;
+/** 最近一次切到后台的时刻：挂单请求还在路上时切走，落地后据此补交接。 */
+let lastHiddenAt = 0;
+
+/** 非 iOS 的浏览器切后台后脚本还能跑一阵，本地多半能自己生成完；后台待满这么久再交接。 */
+const BACKGROUND_HANDOFF_DELAY_MS = 12_000;
+
+/** iOS / iPadOS 切后台几秒内整个页面就被冻结、进行中的请求随之断掉，必须立刻交接。 */
+function isFrozenWhenBackgrounded(): boolean {
+    if (typeof navigator === "undefined") return false;
+    const ua = navigator.userAgent || "";
+    return /iPhone|iPad|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+}
+
+/** leaving=true：页面正在被关闭/划掉（pagehide），任何平台都立刻交接。 */
+function onPageHidden(leaving = false): void {
+    lastHiddenAt = Date.now();
+    for (const [triggerKey, entry] of activeReplyBailouts) {
+        entry.markHidden();
+        if (!entry.handoffOnHide) continue;
+        if (leaving || isFrozenWhenBackgrounded()) {
+            entry.handle.handoff();
+            continue;
+        }
+        if (entry.cancelHiddenTimer) continue;
+        entry.cancelHiddenTimer = bgSetTimeout(() => {
+            entry.cancelHiddenTimer = null;
+            if (document.hidden && activeReplyBailouts.get(triggerKey) === entry) entry.handle.handoff();
+        }, BACKGROUND_HANDOFF_DELAY_MS);
+    }
+}
+
+function installReplyHandoffHook(): void {
+    if (replyHandoffHookInstalled || typeof document === "undefined") return;
+    replyHandoffHookInstalled = true;
+    document.addEventListener("visibilitychange", () => {
+        if (document.hidden) {
+            onPageHidden();
+            return;
+        }
+        for (const entry of activeReplyBailouts.values()) {
+            entry.cancelHiddenTimer?.();
+            entry.cancelHiddenTimer = null;
+        }
+    });
+    window.addEventListener("pagehide", () => onPageHidden(true));
+}
+
+/** 请云端立刻执行某个排队中的任务（任务已在跑或已完成时是空操作）。 */
+function requestRunNow(backend: OfflineJobBackend, triggerKey: string, keepalive: boolean): void {
+    if (backend === "relay") {
+        sendRelayRunNow(triggerKey);
+        return;
+    }
+    void pushJobsFetch({
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ triggerKey, runNow: true }),
+        keepalive,
+    }).catch(() => undefined);
+}
 
 /**
  * 发送兜底：本地开始生成回复的同时，把同一份请求快照（无工具的非流式孪生）
- * 预约到服务端，租约 90s、心跳续命。本地完成（成功或失败）即撤销；
- * App 被杀则心跳停跳，约 90s+扫描间隔后服务端接管生成并推送。
+ * 预约到服务端，租约 90s、心跳续命。本地正常完成即撤销；
+ * 切到后台（handoffOnHide）时请服务端立即接管；App 被杀则心跳停跳，租约到期后接管。
  */
 export async function armReplyBailout(params: {
     sessionId: string;
@@ -130,14 +247,23 @@ export async function armReplyBailout(params: {
     /** 云回复必须排在这条本地输入之后；跨设备排序不能只依赖两边时钟。 */
     replyAfter?: { localMessageId: string; createdAt: string };
     signal?: AbortSignal;
+    /** 聊天室正文回复才开：切后台立即交给云端。通话等其他场景保持旧行为。 */
+    handoffOnHide?: boolean;
 }): Promise<ReplyBailoutHandle | null> {
-    if (!bailoutEnabled()) return null;
-    if (!(await hasAccountPushSubscription())) return null;
+    const backend = getOfflineJobBackend();
+    if (!backend) return null;
+    if (!(await canArmOfflineJobs())) return null;
     if (params.signal?.aborted) return null;
 
     const triggerKey = `reply:${params.sessionId}`;
-    const armAt = new Date().toISOString();
-    const response = await pushJobsFetch({
+    const armStartedAt = Date.now();
+    const armAt = new Date(armStartedAt).toISOString();
+    // 先装好监听：挂单请求还在路上时切走，也要记下来
+    installReplyHandoffHook();
+    let hiddenSeen = typeof document !== "undefined" && document.hidden;
+    // 新一轮生成会在云端取代上一单：之前交给云端、还没拉回来的那条不再等
+    clearCloudReplyPending(params.sessionId, { notify: false });
+    const response = await offlineJobsFetch({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -172,7 +298,7 @@ export async function armReplyBailout(params: {
         }),
     }).catch(() => null);
     if (!response || !response.ok) {
-        // 413 = 快照超过服务端 900KB 上限（提示词太大/贴图太多）。以前这里
+        // 413 = 快照超过服务端上限（提示词太大/贴图太多）。以前这里
         // 完全静默，用户只会发现"App 被杀后没收到回复"却查不到原因。
         if (response) console.warn("[PushBailout] 回复兜底预约失败：HTTP", response.status);
         return null;
@@ -183,27 +309,70 @@ export async function armReplyBailout(params: {
     }
 
     const stopHeartbeat = startBailoutHeartbeat(triggerKey);
-    let settled = false;
-    let detachAbort: (() => void) | null = null;
-    const settle = () => {
-        if (settled) return;
-        settled = true;
+    let heartbeatStopped = false;
+    const haltHeartbeat = () => {
+        if (heartbeatStopped) return;
+        heartbeatStopped = true;
         stopHeartbeat();
-        detachAbort?.();
-        void deleteBailoutJob(triggerKey);
+    };
+    let settled = false;
+    let handedOff = false;
+    let detachAbort: (() => void) | null = null;
+    const unregister = () => {
+        const entry = activeReplyBailouts.get(triggerKey);
+        if (entry?.handle !== handle) return;
+        entry.cancelHiddenTimer?.();
+        activeReplyBailouts.delete(triggerKey);
+    };
+    const handle: ReplyBailoutHandle = {
+        triggerKey,
+        armAt,
+        backend,
+        settle: () => {
+            if (settled) return;
+            settled = true;
+            haltHeartbeat();
+            detachAbort?.();
+            unregister();
+            void deleteBailoutJob(triggerKey);
+        },
+        handoff: () => {
+            if (settled || handedOff) return;
+            handedOff = true;
+            // 交接后不能再续约：心跳会把刚设成"立即"的执行时间又推回 90 秒后
+            haltHeartbeat();
+            requestRunNow(backend, triggerKey, true);
+        },
+        keepForCloud: () => {
+            if (settled) return;
+            settled = true;
+            handedOff = true;
+            haltHeartbeat();
+            detachAbort?.();
+            unregister();
+            requestRunNow(backend, triggerKey, false);
+        },
+        wasHidden: () => hiddenSeen,
     };
     if (params.signal) {
-        const onAbort = () => settle();
+        const onAbort = () => handle.settle();
         params.signal.addEventListener("abort", onAbort, { once: true });
         detachAbort = () => params.signal?.removeEventListener("abort", onAbort);
     }
-    return {
-        settle,
-    };
+    activeReplyBailouts.set(triggerKey, {
+        handle,
+        handoffOnHide: params.handoffOnHide === true,
+        markHidden: () => { hiddenSeen = true; },
+        cancelHiddenTimer: null,
+    });
+    if (lastHiddenAt >= armStartedAt) hiddenSeen = true;
+    // 发完消息立刻切走：挂单落地时页面还在后台，直接交接
+    if (params.handoffOnHide && typeof document !== "undefined" && document.hidden) onPageHidden();
+    return handle;
 }
 
 async function deleteBailoutJob(triggerKey: string): Promise<void> {
-    await pushJobsFetch({
+    await offlineJobsFetch({
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ triggerKey }),
@@ -261,7 +430,7 @@ export async function armFollowUpBailout(
 ): Promise<void> {
     if (!bailoutEnabled()) return;
     try {
-        if (!(await hasAccountPushSubscription())) return;
+        if (!(await canArmOfflineJobs())) return;
         if (isWithinPushQuietHours(fireAt + FOLLOWUP_BAILOUT_GRACE_MS)) return; // 安静时段不打扰
         const session = loadChatSessions().find(s => s.id === sessionId);
         if (!session || session.isGroup) return; // 第一期只覆盖单聊追问
@@ -275,20 +444,21 @@ export async function armFollowUpBailout(
             { appTags: ["chat", "text", "followup"], followUpCount: count, followUpDelay: delaySec },
         );
         // 无原生工具重放：服务端执行不了本地工具循环，兜底生成按纯补全组装。
-        // 但标记式快捷动作云端是支持的（push-generate 解析【快捷动作：名称】），
-        // 所以照常注入动作目录，别让角色在离线追问里以为自己什么都做不了。
-        maybeAppendShortcutCapability(llmMessages, { continuationAvailable: true });
+        // 但标记式快捷动作 Supabase 版云端是支持的（push-generate 解析【快捷动作：名称】），
+        // 所以照常注入动作目录，别让角色在离线追问里以为自己什么都做不了。中继版没有这条链路。
+        const bridgeExtras = offlineJobsSupportBridgeExtras();
+        if (bridgeExtras) maybeAppendShortcutCapability(llmMessages, { continuationAvailable: true });
         const request = buildProviderRequest(config, preset, toLlmRequestMessages(llmMessages));
-        const shortcutContinuation = buildOfflineShortcutContinuation(llmMessages, messages => {
+        const shortcutContinuation = bridgeExtras ? buildOfflineShortcutContinuation(llmMessages, messages => {
             const req = buildProviderRequest(config, preset, toLlmRequestMessages(messages));
             return { url: req.url, headers: req.headers, body: req.body, providerKind: req.providerKind };
-        }, config.enableImageRecognition === true);
+        }, config.enableImageRecognition === true) : null;
 
         // 组装耗时不短——上传前复核排期还在且没被改过（用户可能已回复触发了取消）
         const latestSchedule = loadFollowUpSchedule(sessionId);
         if (!latestSchedule || latestSchedule.count !== prevCount || Math.abs(latestSchedule.fireAt - fireAt) > 1000) return;
 
-        await pushJobsFetch({
+        await offlineJobsFetch({
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -334,7 +504,7 @@ async function postBailoutJob(input: {
     weixinBotId?: string;
     shortcutContinuation?: OfflineShortcutContinuation | null;
 }): Promise<boolean> {
-    const response = await pushJobsFetch({
+    const response = await offlineJobsFetch({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -361,8 +531,8 @@ async function postBailoutJob(input: {
 /** 撤销任意兜底预约（精确键）。 */
 export function cancelBailoutKey(triggerKey: string): void {
     if (!bailoutEnabled()) return;
-    if (peekAccountPushSubscribed() === false) return;
-    void pushJobsFetch({
+    if (canSkipCancel()) return;
+    void offlineJobsFetch({
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ triggerKey }),
@@ -373,8 +543,8 @@ export function cancelBailoutKey(triggerKey: string): void {
  *  返回 Promise 以便调用方在重挂前先等撤销落地。 */
 export async function cancelBailoutPrefix(triggerPrefix: string, excludeKey?: string): Promise<void> {
     if (!bailoutEnabled()) return;
-    if (peekAccountPushSubscribed() === false) return;
-    await pushJobsFetch({
+    if (canSkipCancel()) return;
+    await offlineJobsFetch({
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(excludeKey ? { triggerPrefix, excludeKey } : { triggerPrefix }),
@@ -397,7 +567,7 @@ function buildQuietWindowMeta(): { startMin: number; endMin: number; tzOffsetMin
 export async function armIdleReconnectBailout(rule: IdleReconnectRule): Promise<BailoutArmResult> {
     if (!bailoutEnabled()) return { ok: false, reason: "当前环境不支持服务端离线预约" };
     try {
-        if (!(await hasAccountPushSubscription())) return { ok: false, reason: "当前账号没有可用的离线推送订阅" };
+        if (!(await canArmOfflineJobs())) return { ok: false, reason: "当前账号没有可用的离线推送订阅" };
         const session = loadChatSessions().find(s => s.id === rule.sessionId);
         if (!session || session.isGroup || session.contactId !== rule.characterId) return { ok: false, reason: "找不到对应的单聊会话" };
         const history = loadChatMessages(session.id);
@@ -432,13 +602,14 @@ export async function armIdleReconnectBailout(rule: IdleReconnectRule): Promise<
             { appTags: ["chat", "text", "idle_wake"], timedWakeElapsedMinutes: elapsedMinutes },
         );
         maybeAppendCallInvite(llmMessages, rule.characterId);
-        maybeAppendShortcutCapability(llmMessages, { continuationAvailable: true });
-        const weixinBotId = maybeAppendWeixinChannel(llmMessages, rule.characterId);
+        const bridgeExtras = offlineJobsSupportBridgeExtras();
+        if (bridgeExtras) maybeAppendShortcutCapability(llmMessages, { continuationAvailable: true });
+        const weixinBotId = bridgeExtras ? maybeAppendWeixinChannel(llmMessages, rule.characterId) : "";
         const request = buildProviderRequest(config, preset, toLlmRequestMessages(llmMessages));
-        const shortcutContinuation = buildOfflineShortcutContinuation(llmMessages, messages => {
+        const shortcutContinuation = bridgeExtras ? buildOfflineShortcutContinuation(llmMessages, messages => {
             const req = buildProviderRequest(config, preset, toLlmRequestMessages(messages));
             return { url: req.url, headers: req.headers, body: req.body, providerKind: req.providerKind };
-        }, config.enableImageRecognition === true);
+        }, config.enableImageRecognition === true) : null;
         const remaining = IDLE_RECONNECT_MAX_CONSECUTIVE - effectiveConsecutive - 1;
         // 先挂后清：POST 本身按同键先删后插（幂等覆盖），挂稳后再清理同前缀的其他旧键
         //（旧连发序号、服务端续排的 "+" 后缀键）。之前是先清后挂，切后台/杀进程
@@ -484,7 +655,7 @@ export async function armIdleReconnectBailout(rule: IdleReconnectRule): Promise<
 export async function armTimedWakeBailout(schedule: TimedWakeSchedule): Promise<BailoutArmResult> {
     if (!bailoutEnabled()) return { ok: false, reason: "当前环境不支持服务端离线预约" };
     try {
-        if (!(await hasAccountPushSubscription())) return { ok: false, reason: "当前账号没有可用的离线推送订阅" };
+        if (!(await canArmOfflineJobs())) return { ok: false, reason: "当前账号没有可用的离线推送订阅" };
         if (isWithinPushQuietHours(schedule.fireAt)) return { ok: false, reason: "触发时间落在推送安静时段内" };
         const session = loadChatSessions().find(s => s.id === schedule.sessionId);
         if (!session || session.isGroup || session.contactId !== schedule.characterId) return { ok: false, reason: "找不到对应的单聊会话" };
@@ -498,13 +669,14 @@ export async function armTimedWakeBailout(schedule: TimedWakeSchedule): Promise<
             { appTags: ["chat", "text", wakeTag], timedWakeElapsedMinutes: elapsedMinutes, timedWakeIntent: schedule.intent },
         );
         maybeAppendCallInvite(llmMessages, schedule.characterId);
-        maybeAppendShortcutCapability(llmMessages, { continuationAvailable: true });
-        const weixinBotId = maybeAppendWeixinChannel(llmMessages, schedule.characterId);
+        const bridgeExtras = offlineJobsSupportBridgeExtras();
+        if (bridgeExtras) maybeAppendShortcutCapability(llmMessages, { continuationAvailable: true });
+        const weixinBotId = bridgeExtras ? maybeAppendWeixinChannel(llmMessages, schedule.characterId) : "";
         const request = buildProviderRequest(config, preset, toLlmRequestMessages(llmMessages));
-        const shortcutContinuation = buildOfflineShortcutContinuation(llmMessages, messages => {
+        const shortcutContinuation = bridgeExtras ? buildOfflineShortcutContinuation(llmMessages, messages => {
             const req = buildProviderRequest(config, preset, toLlmRequestMessages(messages));
             return { url: req.url, headers: req.headers, body: req.body, providerKind: req.providerKind };
-        }, config.enableImageRecognition === true);
+        }, config.enableImageRecognition === true) : null;
         const posted = await postBailoutJob({
             triggerKey: `timedwake:${schedule.id}`,
             kind: "timed_task",
@@ -537,7 +709,7 @@ export async function armPeriodCareBailouts(): Promise<void> {
     try {
         const config = loadMenstrualConfig();
         if (!config.periodCareEnabled || config.periodCareCharacterIds.length === 0) return;
-        if (!(await hasAccountPushSubscription())) return;
+        if (!(await canArmOfflineJobs())) return;
 
         const records = loadMenstrualRecords();
         const now = new Date();
@@ -567,12 +739,13 @@ export async function armPeriodCareBailouts(): Promise<void> {
                     history,
                     { appTags: ["chat", "text", "period_care"], periodCareContext: event.context },
                 );
-                maybeAppendShortcutCapability(llmMessages, { continuationAvailable: true });
+                const bridgeExtras = offlineJobsSupportBridgeExtras();
+                if (bridgeExtras) maybeAppendShortcutCapability(llmMessages, { continuationAvailable: true });
                 const request = buildProviderRequest(apiConfig, preset, toLlmRequestMessages(llmMessages));
-                const shortcutContinuation = buildOfflineShortcutContinuation(llmMessages, messages => {
+                const shortcutContinuation = bridgeExtras ? buildOfflineShortcutContinuation(llmMessages, messages => {
                     const req = buildProviderRequest(apiConfig, preset, toLlmRequestMessages(messages));
                     return { url: req.url, headers: req.headers, body: req.body, providerKind: req.providerKind };
-                }, apiConfig.enableImageRecognition === true);
+                }, apiConfig.enableImageRecognition === true) : null;
                 await postBailoutJob({
                     triggerKey: `periodcare:${session.contactId}:${event.cycleKey}`,
                     kind: "timed_task",
@@ -619,6 +792,36 @@ export async function refreshScheduledBailouts(): Promise<void> {
     }
 }
 
+const CHAT_JOB_PREFIXES = ["reply:", "followup:", "idle:", "timedwake:", "periodcare:"];
+
+/**
+ * 换了执行后端（启用/停用中继）之后调用：把旧后端里排着的聊天任务撤干净，
+ * 免得两边各发一遍；再在新后端重挂追问、冷场重连、定时唤醒、经期关怀。
+ */
+export async function migrateOfflineJobs(previous: OfflineJobBackend | null): Promise<void> {
+    const current = getOfflineJobBackend();
+    if (previous && previous !== current) {
+        for (const triggerPrefix of CHAT_JOB_PREFIXES) {
+            const init: RequestInit = {
+                method: "DELETE",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ triggerPrefix }),
+            };
+            const request = previous === "relay"
+                ? relayFetch("jobs", init)
+                : isPersonalPushCloudActive() ? pushJobsFetch(init) : null;
+            await request?.catch(() => undefined);
+        }
+    }
+    if (!current) return;
+    for (const schedule of loadAllFollowUpSchedules()) {
+        if (schedule.fireAt > Date.now()) {
+            await armFollowUpBailout(schedule.sessionId, schedule.count, schedule.delaySec ?? 60, schedule.fireAt);
+        }
+    }
+    await refreshScheduledBailouts();
+}
+
 /** 安装刷新钩子：切后台时 + 启动后一次。 */
 export function installScheduledBailoutRefresher(): void {
     if (typeof window === "undefined") return;
@@ -631,8 +834,8 @@ export function installScheduledBailoutRefresher(): void {
 /** 撤销追问兜底预约：带 count 只撤该轮的精确键，不带则撤该会话全部。 */
 export function cancelFollowUpBailout(sessionId: string, count?: number): void {
     if (!bailoutEnabled()) return;
-    if (peekAccountPushSubscribed() === false) return; // 账号没订阅→从没挂过单，别浪费请求
-    void pushJobsFetch({
+    if (canSkipCancel()) return; // 账号没订阅→从没挂过单，别浪费请求
+    void offlineJobsFetch({
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(
