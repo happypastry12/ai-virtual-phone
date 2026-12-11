@@ -490,6 +490,15 @@ function pushChronologicalShortTermBlocks(params: {
         order: 999,
         marker: "shortTermMemory-open",
     });
+    if (items.some(item => item.kind === "event" && item.text.startsWith("[群聊「"))) {
+        blocks.push({
+            text: buildDirectGroupChatNote(resolvedUserName, characterName),
+            role: "system",
+            depth: wrapperOpenDepth,
+            order: 1000,
+            marker: "shortTermMemory-group-chat-note",
+        });
+    }
 
     let prevTs = "";
     let prevRole = "";
@@ -1632,10 +1641,21 @@ export interface GroupAssemblerInput {
     nativeToolHistory?: boolean;
 }
 
+/** 群聊时间线里混着各成员和用户的私聊：说清楚谁知道什么，免得角色在群里重复问私聊里早就说过的事。 */
+export function buildGroupPrivateChatNote(userName: string): string {
+    return `（下面的时间线把这个群的记录和各成员与${userName}的私聊按时间排在一起。标着「私聊·某某」的是某某和${userName}的一对一私聊，只有某某本人知道：轮到某某在群里发言时，要记得私聊里已经聊过、问过、${userName}解释过的事，别在群里再问一遍（私密的内容也不必当众说出来）；其他成员不知道这些私聊，除非有人在群里提起。）`;
+}
+
+/** 私聊时间线里混着群聊记录：群里说过的事，用户和角色都在场、都知道。 */
+export function buildDirectGroupChatNote(userName: string, characterName: string): string {
+    return `（下面的时间线把你和${userName}的私聊与你所在群聊的记录按时间排在一起。标着「群聊「…」」的是群里的聊天，你和${userName}都在群里看到了；群里已经说清楚的事，私聊里不用再问一遍；群聊里署名「${characterName}」的发言就是你自己说的。）`;
+}
+
 function pushGroupChronologicalShortTermBlocks(params: {
     blocks: PromptBlock[];
     items: UnifiedRecentItem[];
     history: ChatMessage[];
+    userName: string;
     timeAware: boolean;
     timestampOptions?: PromptTimestampOptions;
     visionEnabled: boolean;
@@ -1645,6 +1665,7 @@ function pushGroupChronologicalShortTermBlocks(params: {
         blocks,
         items,
         history,
+        userName,
         timeAware,
         timestampOptions,
         visionEnabled,
@@ -1660,6 +1681,15 @@ function pushGroupChronologicalShortTermBlocks(params: {
         order: 999,
         marker: "shortTermMemory-open",
     });
+    if (items.some(item => item.kind === "event" && item.text.startsWith("[私聊·"))) {
+        blocks.push({
+            text: buildGroupPrivateChatNote(userName),
+            role: "system",
+            depth: wrapperOpenDepth,
+            order: 1000,
+            marker: "shortTermMemory-private-chat-note",
+        });
+    }
 
     const nativeResultIds = new Set(history
         .map(msg => msg.nativeToolResult?.toolCallId)
@@ -2094,6 +2124,7 @@ export function assembleGroupPromptPayload(input: GroupAssemblerInput): LLMMessa
             blocks,
             items: unifiedRecentItems!,
             history,
+            userName: resolvedUserName,
             timeAware,
             timestampOptions: groupPromptTimestampOptions,
             visionEnabled: input.enableVision === true,
