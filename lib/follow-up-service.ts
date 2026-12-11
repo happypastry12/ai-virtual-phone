@@ -20,6 +20,7 @@ import {
 import type { ChatMessage, StateValue } from "./chat-storage";
 import { generateChatCompletion, flattenCompletionResult } from "./chat-engine";
 import { armFollowUpBailout, armIdleReconnectBailout, cancelBailoutKey, cancelBailoutPrefix, cancelFollowUpBailout, startBailoutHeartbeat } from "./push-bailout-client";
+import { clearCloudReplyPending, isCloudReplyPending } from "./cloud-reply-pending";
 import { isWithinPushQuietHours } from "./push-client";
 import {
     IDLE_RECONNECT_MAX_CONSECUTIVE,
@@ -107,12 +108,26 @@ const backgroundReplyFiringSet = new Set<string>();
 const backgroundGeneratingSessions = new Set<string>();
 const cancelledBackgroundSessions = new Set<string>();
 
-/** 该会话是否正有后台回复在生成（聊天室中途挂载时用来恢复输入中状态）。 */
+/** 自用户最后一条消息以来，这一轮追问（followUpIndex）是否已经发过。
+ *  追问序号每次用户回复后从 1 重新数，所以只看最后一条用户消息之后的部分——
+ *  不然历史里任何一条旧的「第 1 轮追问」都会让新一轮被当成重复丢掉。 */
+export function hasFollowUpRoundSinceLastUser(messages: ChatMessage[], round: number): boolean {
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+        const message = messages[index];
+        if (message.role === "user") return false;
+        if (message.role === "assistant" && message.followUpIndex === round) return true;
+    }
+    return false;
+}
+
+/** 该会话是否正有后台回复在生成（聊天室中途挂载时用来恢复输入中状态）。
+ *  切后台交给云端、还没拉回来的回复也算。 */
 export function isBackgroundReplyGenerating(sessionId: string): boolean {
-    return backgroundGeneratingSessions.has(sessionId);
+    return backgroundGeneratingSessions.has(sessionId) || isCloudReplyPending(sessionId);
 }
 
 export function cancelBackgroundGeneration(sessionId: string): void {
+    clearCloudReplyPending(sessionId, { notify: false });
     if (!backgroundGeneratingSessions.has(sessionId) && !firingSet.has(sessionId)) return;
     cancelledBackgroundSessions.add(sessionId);
     if (firingSet.has(sessionId)) cancelledWhileFiring.add(sessionId);
@@ -448,6 +463,8 @@ function pollSchedules() {
                 continue;
             }
             if (firingSet.has(sched.sessionId)) continue; // already in-flight
+            // 刚回到前台：先等回传箱把云端已经替你发过的追问合并进来，免得本地再发一遍
+            if (now < scheduledOutboxGraceUntil) continue;
             console.log(`[FollowUp] Firing now for session=${sched.sessionId}, count=${sched.count}`);
             fireFollowUp(sched); // intentionally not awaited — fire & forget
         }
@@ -574,6 +591,12 @@ async function fireFollowUp(sched: { sessionId: string; count: number; delaySec?
         const latestMessages = loadChatMessages(session.id);
 
         const count = sched.count + 1;
+
+        // 云端已经在 App 关着时发过这一轮追问（回传箱合并进来了）：本地不再重复
+        if (hasFollowUpRoundSinceLastUser(latestMessages, count)) {
+            console.log(`[FollowUp] Round ${count} already delivered by cloud, skip local for session=${session.id}`);
+            return;
+        }
 
         // Find the last user message timestamp to calculate silence duration
         const lastUserMsg = [...latestMessages].reverse().find(m => m.role === "user");

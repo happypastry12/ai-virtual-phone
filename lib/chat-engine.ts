@@ -102,6 +102,34 @@ export class ChatEngineError extends Error {
     }
 }
 
+/**
+ * 本地生成被切后台打断（iOS 会冻结页面、掐断请求），这条回复已经交给云端继续生成。
+ * 聊天室收到它不显示「发送失败」，而是显示正在输入、等云端结果拉回来。
+ */
+export class CloudHandoffError extends Error {
+    readonly sessionId: string;
+    readonly cause: unknown;
+    constructor(sessionId: string, cause: unknown) {
+        super("已交给云端继续生成这条回复");
+        this.name = "CloudHandoffError";
+        this.sessionId = sessionId;
+        this.cause = cause;
+    }
+}
+
+/** 接口明确报错（4xx/5xx）不是切后台造成的，换云端重放也是同样结果，不交接。 */
+function isProviderHttpError(error: unknown): boolean {
+    const message = error instanceof Error ? error.message : String(error ?? "");
+    return /API (?:Tool )?(?:Stream )?Error \d{3}/.test(message);
+}
+
+/** 网络断开、读流中断、超时一类：本地没收到完整回复，但请求本身没问题。 */
+function isConnectionLikeError(error: unknown): boolean {
+    if (error instanceof TypeError) return true;
+    const message = error instanceof Error ? error.message : String(error ?? "");
+    return /Network Error connecting to AI Provider|流式响应没有|超时|Load failed|Failed to fetch|NetworkError|network connection|timed out|ERR_NETWORK|ECONNRESET/i.test(message);
+}
+
 const LLM_IMAGE_MAX_SIDE = 512;
 const LLM_IMAGE_JPEG_QUALITY = 0.72;
 
@@ -2490,13 +2518,46 @@ async function generateNativeChatCompletion(
 }
 
 type ReplyBailoutRef = {
-    current: { settle: () => void } | null;
+    current: import("./push-bailout-client").ReplyBailoutHandle | null;
+    /** 挂单请求还在路上时，失败处理可以稍等它落地再决定要不要交给云端 */
+    arming: Promise<void> | null;
     closed: boolean;
     superseded: boolean;
+    /** 本地已经落了可见内容或执行过动作：之后再失败也不交给云端重来一遍 */
+    localDelivered: boolean;
     shortcutHandles: ShortcutContinuationHandle[];
     shortcutCompleted: boolean;
     shortcutCancelled: boolean;
 };
+
+function trackLocalDelivery(
+    callbacks: ChatCompletionCallbacks | undefined,
+    bailoutRef: ReplyBailoutRef,
+): ChatCompletionCallbacks | undefined {
+    if (!callbacks) return callbacks;
+    const mark = () => { bailoutRef.localDelivered = true; };
+    return {
+        ...callbacks,
+        onTextPart: callbacks.onTextPart
+            ? (text, senderInfo, options) => {
+                if (text.trim()) mark();
+                return callbacks.onTextPart!(text, senderInfo, options);
+            }
+            : undefined,
+        onToolExecution: callbacks.onToolExecution
+            ? (results, historyContent, options) => {
+                mark();
+                callbacks.onToolExecution!(results, historyContent, options);
+            }
+            : undefined,
+        onNativeToolAssistantTurn: callbacks.onNativeToolAssistantTurn
+            ? (turn) => {
+                mark();
+                return callbacks.onNativeToolAssistantTurn!(turn);
+            }
+            : undefined,
+    };
+}
 
 async function registerShortcutContinuation(
     bailoutRef: ReplyBailoutRef,
@@ -2541,23 +2602,51 @@ async function registerShortcutContinuation(
 export async function generateChatCompletion(
     session: ChatSession,
     history: ChatMessage[],
-    options?: ChatPromptBuildOptions & { signal?: AbortSignal },
+    options?: ChatPromptBuildOptions & {
+        signal?: AbortSignal;
+        /** 聊天室正文回复：切后台立即交给云端；本地因此断掉时抛 CloudHandoffError 而不是报错 */
+        cloudHandoff?: boolean;
+    },
     callbacks?: ChatCompletionCallbacks,
 ): Promise<ChatCompletionResult> {
     // 发送兜底（离线推送）：生成期间在服务端挂一张带心跳租约的保险单，
-    // 本地完成即撤销；App 被杀则心跳停跳，服务端接管生成并推送。
+    // 本地完成即撤销；切后台时请服务端立即接管；App 被杀则心跳停跳，租约到期后接管。
     const bailoutRef: ReplyBailoutRef = {
         current: null,
+        arming: null,
         closed: false,
         superseded: false,
+        localDelivered: false,
         shortcutHandles: [],
         shortcutCompleted: false,
         shortcutCancelled: false,
     };
     try {
-        return await generateChatCompletionCore(session, history, options, callbacks, bailoutRef);
+        return await generateChatCompletionCore(session, history, options, trackLocalDelivery(callbacks, bailoutRef), bailoutRef);
     } catch (err) {
-        if (options?.signal?.aborted) bailoutRef.shortcutCancelled = true;
+        if (options?.signal?.aborted) {
+            bailoutRef.shortcutCancelled = true;
+            throw err;
+        }
+        if (options?.cloudHandoff && !bailoutRef.localDelivered && !bailoutRef.superseded && !isProviderHttpError(err)) {
+            // 挂单请求可能刚好被冻结在半路：最多等它 6 秒
+            if (!bailoutRef.current && bailoutRef.arming) {
+                await Promise.race([bailoutRef.arming, new Promise(resolve => setTimeout(resolve, 6000))]);
+            }
+            const handle = bailoutRef.current;
+            if (handle && (handle.wasHidden() || isConnectionLikeError(err))) {
+                bailoutRef.current = null;
+                handle.keepForCloud();
+                const pending = await import("./cloud-reply-pending");
+                pending.markCloudReplyPending({
+                    sessionId: session.id,
+                    triggerKey: handle.triggerKey,
+                    armAt: handle.armAt,
+                    backend: handle.backend,
+                });
+                throw new CloudHandoffError(session.id, err);
+            }
+        }
         throw err;
     } finally {
         bailoutRef.closed = true;
@@ -2572,7 +2661,7 @@ export async function generateChatCompletion(
 async function generateChatCompletionCore(
     session: ChatSession,
     history: ChatMessage[],
-    options: (ChatPromptBuildOptions & { signal?: AbortSignal }) | undefined,
+    options: (ChatPromptBuildOptions & { signal?: AbortSignal; cloudHandoff?: boolean }) | undefined,
     callbacks: ChatCompletionCallbacks | undefined,
     bailoutRef: ReplyBailoutRef,
 ): Promise<ChatCompletionResult> {
@@ -2603,9 +2692,11 @@ async function generateChatCompletionCore(
         // 静默丢掉离线回复——为了第二轮续跑赔掉第一轮，不划算。冷场重连与定时
         // 唤醒是低频任务，那两条照常挂续跑。
         const bailoutMessages = [...llmMessages];
-        // 这条路径不挂续跑（见上），所以也不能向角色承诺第二轮
-        maybeAppendShortcutCapability(bailoutMessages, { continuationAvailable: false });
-        void import("./push-bailout-client").then(async mod => {
+        bailoutRef.arming = import("./push-bailout-client").then(async mod => {
+            // 这条路径不挂续跑（见上），所以也不能向角色承诺第二轮；中继版没有快捷动作链路，不注入
+            if (mod.offlineJobsSupportBridgeExtras()) {
+                maybeAppendShortcutCapability(bailoutMessages, { continuationAvailable: false });
+            }
             const handle = await mod.armReplyBailout({
                 sessionId: session.id,
                 characterName: character.name,
@@ -2616,6 +2707,7 @@ async function generateChatCompletionCore(
                     ? { localMessageId: replyAfterMessage.id, createdAt: replyAfterMessage.createdAt }
                     : undefined,
                 signal: options?.signal,
+                handoffOnHide: options?.cloudHandoff === true,
             });
             if (!handle) return;
             if (bailoutRef.closed || bailoutRef.superseded) handle.settle();

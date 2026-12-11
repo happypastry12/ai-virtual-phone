@@ -3,6 +3,14 @@
 
 self.addEventListener("install", () => self.skipWaiting());
 
+// WebKit（iPhone / iPad 主屏幕 App、Mac Safari）规定每条推送都必须弹出通知：
+// 页面开着时把通知吞掉会被记成「静默推送」，累计 3 次系统就把订阅作废，
+// 之后服务器照发、手机再也收不到。所以在 WebKit 上页面开着也照样弹。
+const MUST_SHOW_EVERY_PUSH = (() => {
+  const ua = (self.navigator && self.navigator.userAgent) || "";
+  return /AppleWebKit/.test(ua) && !/Chrome\/|Chromium\//.test(ua);
+})();
+
 self.addEventListener("push", (event) => {
   let data = {};
   try {
@@ -32,7 +40,7 @@ self.addEventListener("push", (event) => {
           }));
         }
         visible.forEach(client => client.postMessage({ type: "push_outbox_ready" }));
-        return;
+        if (!MUST_SHOW_EVERY_PUSH) return;
       }
     }
     await self.registration.showNotification(title, {

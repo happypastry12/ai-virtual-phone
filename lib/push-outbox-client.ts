@@ -1,15 +1,17 @@
 // 离线推送·回端合并：App 打开/回前台时拉取服务端生成的原始输出，
 // 用客户端同一条解析管线（输出正则 → parseAndSaveResponse）落进聊天记录。
 
-import { parseAndSaveResponse, scheduleFollowUp } from "./follow-up-service";
+import { hasFollowUpRoundSinceLastUser, parseAndSaveResponse, scheduleFollowUp } from "./follow-up-service";
 import { applyOutputRegex } from "./llm-prompt-assembler";
 import type { RegexConfig } from "./settings-types";
 import { stripHallucinatedTimestamps } from "./llm-provider-adapter";
 import { MacroEngine } from "./macro-engine";
 import { getActiveAppTags } from "./content-tag-utils";
-import { loadChatMessages, loadChatSessions, reindexSessionMessageOrdersByTime } from "./chat-storage";
+import { loadChatMessages, loadChatSessions, reindexSessionMessageOrdersByTime, type ChatMessage } from "./chat-storage";
 import { hasAccountPushSubscription } from "./push-client";
 import { isPersonalPushCloudActive, loadPersonalPushCloudState, personalPushFetch } from "./personal-push-cloud";
+import { isCloudRelayActive, relayFetch } from "./cloud-relay";
+import { clearCloudReplyPending, resumeCloudReplyPolling } from "./cloud-reply-pending";
 import { removeTimedWakeSchedule } from "./timed-wake-storage";
 import { appendBridgeFeed } from "./reality-bridge/storage";
 import { loadScreenChatSettings, saveScreenChatAck } from "./reality-bridge/storage";
@@ -32,6 +34,8 @@ type OutboxEntry = {
         armAt?: string;
         /** 云端触发快捷动作失败的摘要；成功时不带这个字段 */
         shortcutDeliveryError?: string;
+        /** 中继写入的云端生成时刻（Supabase 版用行的 created_at） */
+        generatedAt?: string;
     } | null;
     created_at: string;
 };
@@ -55,27 +59,50 @@ function clearTimedWakeIfHandled(triggerKey: string | null): void {
     if (timedWakeId) removeTimedWakeSchedule(timedWakeId);
 }
 
+/** 交给云端的那条回复回来了（合并或判重都算）：收起聊天室的「正在输入」。 */
+function settleCloudReplyIfHandled(triggerKey: string | null, sessionId: string): void {
+    if (triggerKey?.startsWith("reply:") && sessionId) clearCloudReplyPending(sessionId);
+}
+
+/**
+ * 云端消息用它真正生成的时刻落库：关着 App 时角色 3 点发来的消息，5 点打开也显示 3 点，
+ * 而不是「一打开网站才发」。不早于会话里已有的最后一条（保持先后顺序），不晚于现在。
+ */
+function resolveCloudCreatedAt(entry: OutboxEntry, existing: ChatMessage[]): string | undefined {
+    const source = typeof entry.meta?.generatedAt === "string" ? entry.meta.generatedAt : entry.created_at;
+    const generatedMs = Date.parse(source);
+    if (!Number.isFinite(generatedMs)) return undefined;
+    const lastMs = existing.reduce((max, message) => Math.max(max, Date.parse(message.createdAt) || 0), 0);
+    const clamped = Math.min(Math.max(generatedMs, lastMs + 1), Date.now());
+    return new Date(clamped).toISOString();
+}
+
+type OutboxSource = "relay" | "personal";
+
+function outboxFetch(source: OutboxSource, init?: RequestInit): Promise<Response> {
+    return source === "relay" ? relayFetch("outbox", init) : personalPushFetch("outbox", init);
+}
+
 export async function consumeServerOutbox(options?: { silent?: boolean; force?: boolean }): Promise<void> {
     if (typeof window === "undefined") return;
-    // 共享回传箱已紧急停用：没有个人 Supabase 时直接结束，不请求 status/outbox。
-    if (!isPersonalPushCloudActive()) return;
+    // 共享回传箱已紧急停用：只读用户自己的中继 / Supabase，都没有就直接结束。
+    const relayActive = isCloudRelayActive();
+    const personalActive = isPersonalPushCloudActive();
+    if (!relayActive && !personalActive) return;
     if (consuming) return;
     if (options?.force !== true && Date.now() - lastConsumeAt < OUTBOX_FOREGROUND_CHECK_INTERVAL_MS) return;
-    // 没有任何设备订阅推送时，服务端不可能产生普通离线回传；避免所有在线用户空轮询。
-    if (!loadScreenChatSettings().enabled && !(await hasAccountPushSubscription())) return;
     consuming = true;
     lastConsumeAt = Date.now();
     const passStartMs = Date.now();
     try {
-        // 共享回传箱已停用，只读取用户自己的 Supabase。
-        const sources: Array<"personal" | "shared"> = ["personal"];
+        const sources: OutboxSource[] = [];
+        // 中继没订阅推送也会照常生成，所以总要拉；Supabase 版没有订阅就不会产生普通回传，避免空轮询。
+        if (relayActive) sources.push("relay");
+        if (personalActive && (loadScreenChatSettings().enabled || await hasAccountPushSubscription())) sources.push("personal");
         const handledTriggerKeys = new Set<string>();
         for (const source of sources) {
           for (let batch = 0; batch < MAX_OUTBOX_BATCHES_PER_PASS; batch += 1) {
-            const response = await (source === "personal"
-                ? personalPushFetch("outbox")
-                : fetch("/api/push/outbox", { credentials: "include" }))
-                .catch(() => null);
+            const response = await outboxFetch(source).catch(() => null);
             if (!response || !response.ok) break;
             const data = await response.json().catch(() => ({})) as { ok?: boolean; entries?: OutboxEntry[] };
             const entries = data.ok && Array.isArray(data.entries) ? data.entries : [];
@@ -189,7 +216,7 @@ export async function consumeServerOutbox(options?: { silent?: boolean; force?: 
 
                     const followUpIndex = typeof meta.followUpIndex === "number" ? meta.followUpIndex : undefined;
                     const existingMessages = loadChatMessages(sessionId);
-                    if (followUpIndex && existingMessages.some(m => m.role === "assistant" && m.followUpIndex === followUpIndex)) {
+                    if (followUpIndex && hasFollowUpRoundSinceLastUser(existingMessages, followUpIndex)) {
                         clearTimedWakeIfHandled(entry.trigger_key);
                         consumedIds.push(entry.id);
                         if (entry.trigger_key) handledTriggerKeys.add(entry.trigger_key);
@@ -203,6 +230,7 @@ export async function consumeServerOutbox(options?: { silent?: boolean; force?: 
                         return createdMs > armAtMs && createdMs < passStartMs;
                     })) {
                         clearTimedWakeIfHandled(entry.trigger_key);
+                        settleCloudReplyIfHandled(entry.trigger_key, sessionId);
                         consumedIds.push(entry.id);
                         if (entry.trigger_key) handledTriggerKeys.add(entry.trigger_key);
                         continue;
@@ -236,10 +264,15 @@ export async function consumeServerOutbox(options?: { silent?: boolean; force?: 
                         meta.prevCount ?? 0,
                         followUpIndex,
                         existingMessages,
-                        { silent: options?.silent !== false, ...(shortcutMarker ? { shortcutMarker } : {}) },
+                        {
+                            silent: options?.silent !== false,
+                            createdAt: resolveCloudCreatedAt(entry, existingMessages),
+                            ...(shortcutMarker ? { shortcutMarker } : {}),
+                        },
                     );
                     if (hasVisible && newCount < 10) scheduleFollowUp(sessionId, newCount, stateValues);
                     clearTimedWakeIfHandled(entry.trigger_key);
+                    settleCloudReplyIfHandled(entry.trigger_key, sessionId);
                     consumedIds.push(entry.id);
                     if (entry.trigger_key) handledTriggerKeys.add(entry.trigger_key);
                 } catch (err) {
@@ -255,10 +288,7 @@ export async function consumeServerOutbox(options?: { silent?: boolean; force?: 
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ ids: consumedIds }),
             };
-            const ackResponse = await (source === "personal"
-                ? personalPushFetch("outbox", ackInit)
-                : fetch("/api/push/outbox", { ...ackInit, credentials: "include" }))
-                .catch(() => null);
+            const ackResponse = await outboxFetch(source, ackInit).catch(() => null);
             if (!ackResponse || !ackResponse.ok) break;
             if (entries.length < OUTBOX_BATCH_SIZE) break;
           }
@@ -284,6 +314,8 @@ export function installServerOutboxConsumer(): void {
     };
 
     requestConsume(false);
+    // 上次关掉 App 前还有交给云端、没等到的回复：接着等
+    resumeCloudReplyPolling();
     document.addEventListener("visibilitychange", () => {
         if (!document.hidden) requestConsume(true);
     });

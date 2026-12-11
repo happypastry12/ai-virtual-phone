@@ -8,6 +8,7 @@ import {
     personalPushFetch,
     PERSONAL_PUSH_SW_SCOPE,
 } from "./personal-push-cloud";
+import { isCloudRelayActive, loadCloudRelayConfig, relayFetch, RELAY_PUSH_SW_SCOPE } from "./cloud-relay";
 
 export type OfflinePushState = "unsupported" | "off" | "on";
 
@@ -133,14 +134,20 @@ async function getReadyRegistration(timeoutMs: number): Promise<ServiceWorkerReg
 }
 
 async function getPersonalPushRegistration(create: boolean): Promise<ServiceWorkerRegistration | null> {
+    return getScopedPushRegistration(PERSONAL_PUSH_SW_SCOPE, create);
+}
+
+/** 个人 Supabase 与 Cloudflare 中继各用一个独立 scope 的推送 SW（同一份脚本），
+ *  各自绑定自己的服务器公钥，互不覆盖，也不碰主 PWA 的订阅。 */
+async function getScopedPushRegistration(scope: string, create: boolean): Promise<ServiceWorkerRegistration | null> {
     if (!("serviceWorker" in navigator)) return null;
     try {
-        const existing = await navigator.serviceWorker.getRegistration(PERSONAL_PUSH_SW_SCOPE);
+        const existing = await navigator.serviceWorker.getRegistration(scope);
         // 这个 scope 下没有任何页面，浏览器不会自发做 SW 更新检查；不主动 update
         // 的话，已部署用户的通知点击逻辑会永远停在旧版脚本上。
         if (existing) await existing.update().catch(() => undefined);
         const registration = existing || (create
-            ? await navigator.serviceWorker.register("/personal-push-sw.js", { scope: PERSONAL_PUSH_SW_SCOPE })
+            ? await navigator.serviceWorker.register("/personal-push-sw.js", { scope })
             : null);
         if (!registration) return null;
         const worker = registration.installing || registration.waiting;
@@ -209,8 +216,58 @@ export async function ensurePersonalPushSubscription(): Promise<{ ok: boolean; e
     }
 }
 
+/** 给 Cloudflare 中继建立独立的推送订阅（/relay-push/ scope，绑定中继自己的 VAPID 公钥）。 */
+export async function ensureRelayPushSubscription(): Promise<{ ok: boolean; error?: string }> {
+    if (!isCloudRelayActive()) return { ok: false, error: "云端中继还没启用。" };
+    const registration = await getScopedPushRegistration(RELAY_PUSH_SW_SCOPE, true);
+    if (!registration) return { ok: false, error: "中继推送 Service Worker 注册失败（开发环境或不支持的浏览器）。" };
+    try {
+        const keyResponse = await relayFetch("public-key");
+        const keyData = await keyResponse.json().catch(() => ({})) as { ok?: boolean; publicKey?: string; error?: string };
+        if (!keyResponse.ok || !keyData.ok || !keyData.publicKey) {
+            return { ok: false, error: keyData.error || "中继推送公钥获取失败。" };
+        }
+        const subscription = await subscribeRegistration(registration, keyData.publicKey);
+        if (!subscription) return { ok: false, error: "中继推送订阅创建失败。" };
+        const saveResponse = await relayFetch("subscribe", {
+            method: "POST",
+            body: JSON.stringify(subscription.toJSON()),
+        });
+        const saveData = await saveResponse.json().catch(() => ({})) as { ok?: boolean; error?: string };
+        if (!saveResponse.ok || !saveData.ok) return { ok: false, error: saveData.error || "中继推送订阅保存失败。" };
+        return { ok: true };
+    } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : "中继推送订阅失败。" };
+    }
+}
+
+/** 停用中继或关推送时：撤掉本设备在中继上的订阅。 */
+async function removeRelayPushSubscription(): Promise<void> {
+    const registration = await getScopedPushRegistration(RELAY_PUSH_SW_SCOPE, false);
+    const subscription = registration ? await registration.pushManager.getSubscription().catch(() => null) : null;
+    if (!subscription) return;
+    const config = loadCloudRelayConfig();
+    if (config.url && config.secret) {
+        await relayFetch("subscribe", {
+            method: "DELETE",
+            body: JSON.stringify({ endpoint: subscription.endpoint }),
+        }).catch(() => undefined);
+    }
+    await subscription.unsubscribe().catch(() => undefined);
+}
+
+export async function disableRelayPush(): Promise<void> {
+    await removeRelayPushSubscription();
+}
+
 export async function getOfflinePushState(): Promise<OfflinePushState> {
     if (!isPushSupported()) return "unsupported";
+    if (isCloudRelayActive()) {
+        const relayRegistration = await getScopedPushRegistration(RELAY_PUSH_SW_SCOPE, false);
+        if (!relayRegistration) return "off";
+        const relaySubscription = await relayRegistration.pushManager.getSubscription().catch(() => null);
+        return relaySubscription ? "on" : "off";
+    }
     if (isPersonalPushCloudActive()) {
         const personalRegistration = await getPersonalPushRegistration(false);
         if (!personalRegistration) return "off";
@@ -237,6 +294,12 @@ export async function enableOfflinePush(): Promise<{ ok: boolean; error?: string
     const granted = await requestNotificationPermission();
     if (!granted) {
         return { ok: false, error: "通知权限未授予。请在系统设置中允许通知后重试。" };
+    }
+    if (isCloudRelayActive()) {
+        const relay = await ensureRelayPushSubscription();
+        // 现实桥、屏幕速聊等仍从个人 Supabase 推送：两边都订上，互不影响
+        if (relay.ok && isPersonalPushCloudActive()) await ensurePersonalPushSubscription().catch(() => undefined);
+        return relay;
     }
     if (isPersonalPushCloudActive()) {
         return ensurePersonalPushSubscription();
@@ -323,11 +386,18 @@ export async function disableOfflinePush(): Promise<{ ok: boolean; error?: strin
         }
         await personalSubscription.unsubscribe().catch(() => undefined);
     }
+    await removeRelayPushSubscription();
     markAccountPushSubscribed(null);
     return { ok: true };
 }
 
 export async function sendTestOfflinePush(): Promise<{ ok: boolean; error?: string }> {
+    if (isCloudRelayActive()) {
+        const relayResponse = await relayFetch("test", { method: "POST" }).catch(() => null);
+        if (!relayResponse) return { ok: false, error: "连不上云端中继。" };
+        const relayData = await relayResponse.json().catch(() => ({})) as { ok?: boolean; error?: string };
+        return relayData.ok ? { ok: true } : { ok: false, error: relayData.error || "测试推送没有安排上。" };
+    }
     const response = await (isPersonalPushCloudActive()
         ? personalPushFetch("test", { method: "POST" })
         : fetch("/api/push/test", { method: "POST", credentials: "include"}))

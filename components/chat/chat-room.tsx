@@ -14,7 +14,7 @@ import { PhotoInputModal, TextPhotoModal, VoiceRecordModal, RedPacketModal, Loca
 import { EmojiPanel, StickerPanel } from "./emoji-panel";
 import { StickerSearchSuggest } from "./sticker-search-suggest";
 import { StateValuesPanel } from "./state-values-panel";
-import { generateChatCompletion, generateOfflineChatCompletion, flattenCompletionResult, ChatEngineError } from "@/lib/chat-engine";
+import { generateChatCompletion, generateOfflineChatCompletion, flattenCompletionResult, ChatEngineError, CloudHandoffError } from "@/lib/chat-engine";
 import { formatOfflineTurnXml as formatOfflineTurnXmlShared, buildOfflinePromptHistory as buildOfflinePromptHistoryShared } from "@/lib/offline-prompt-builder";
 import { getStatusRegionConfig, isCustomStatusRegionActive } from "@/lib/chat-status-region";
 import { CustomStatusFrame } from "@/components/chat/custom-status-frame";
@@ -48,6 +48,7 @@ import { generateGroupChatCompletion, generateGroupOfflineChatCompletion, parseG
 import { appendChatOfflineTurn, deleteChatOfflineTurn, deleteChatOfflineTurnsFrom, extractThinkingTag, loadChatOfflineTurns, parseOfflineResponse, saveChatOfflineTurns, updateChatOfflineTurn, type ChatOfflineTurn } from "@/lib/chat-offline-storage";
 import { applyDisplayRegex, applyEditRegex } from "@/lib/llm-prompt-assembler";
 import { scheduleFollowUp, cancelFollowUp, cancelBackgroundGeneration, isBackgroundReplyGenerating } from "@/lib/follow-up-service";
+import { isCloudReplyPending } from "@/lib/cloud-reply-pending";
 import { resetGroupAutoChatRounds } from "@/lib/character-proactivity-settings";
 import { useKeyboardDismissAutoSend } from "@/components/chat/use-keyboard-dismiss-auto-send";
 import { cancelBailoutKey } from "@/lib/push-bailout-client";
@@ -3813,6 +3814,7 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
                 const result = await generateChatCompletion(session, latestMessages, {
                     appTags: theaterMode ? ["chat"] : ["chat", "text"],
                     signal: generationRun.controller.signal,
+                    cloudHandoff: true,
                 }, {
                     onReasoning: (t) => { pendingReasoning = t; },
                     onStreamDelta: (delta) => {
@@ -3913,6 +3915,17 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
             }
         } catch (error: any) {
             if (!isCurrentGeneration() || isAbortLikeError(error)) return;
+            if (error instanceof CloudHandoffError) {
+                // 切后台把本地请求掐断了：这条回复已经交给云端，等它拉回来（期间显示正在输入）
+                if (streamParseFrameRef.current) {
+                    cancelAnimationFrame(streamParseFrameRef.current);
+                    streamParseFrameRef.current = 0;
+                }
+                streamAccumRef.current = "";
+                setStreamPreview(null);
+                showChatToast("切到后台时交给了云端继续写，马上就到", 3200);
+                return;
+            }
             const errorMsg = pushChatMessage({
                 sessionId: session.id,
                 role: "system",
@@ -3928,9 +3941,10 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
                     window.dispatchEvent(new CustomEvent(CHAT_BG_COMPLETE, { detail: { sessionId: session.id } }));
                 }
                 // If user sent more messages while AI was generating, show the generate button again
+                // （交给云端的回复还在路上时不算：它回来就接上了）
                 const latestMsgs = loadChatMessages(session.id);
                 const last = latestMsgs[latestMsgs.length - 1];
-                if (last && last.role === "user") {
+                if (last && last.role === "user" && !isCloudReplyPending(session.id)) {
                     setPendingGenerate(true);
                 }
             } else if (!activeGenerationRuns.has(session.id)) {
