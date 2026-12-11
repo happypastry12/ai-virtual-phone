@@ -89,7 +89,7 @@ function parseEntry(evt: NativeTimelineEntry, userName: string): ParsedEntry | n
 
     // System message: [私聊 ...] message
     if (evt.sourceApp === "chat" && evt.sourceDetail === "system") {
-        const m = content.match(/^\[私聊(?: [^\]]+)?\] ([\s\S]*)$/);
+        const m = content.match(/^\[私聊(?:·[^\]\s]+)?(?: [^\]]+)?\] ([\s\S]*)$/);
         return {
             type: "system",
             id: evt.id,
@@ -113,7 +113,7 @@ function parseEntry(evt: NativeTimelineEntry, userName: string): ParsedEntry | n
 
     // Direct chat: [私聊 ...] Sender: message
     if (evt.sourceApp === "chat" && evt.sourceDetail !== "group") {
-        const m = content.match(/^\[私聊(?: [^\]]+)?\] (.+?): ([\s\S]*)$/);
+        const m = content.match(/^\[私聊(?:·[^\]\s]+)?(?: [^\]]+)?\] (.+?): ([\s\S]*)$/);
         if (m) {
             const raw = m[2];
             const inner = raw.match(/^([\s\S]*?)\n[（(]内心[：:]\s?([\s\S]+?)[）)]\s*$/);

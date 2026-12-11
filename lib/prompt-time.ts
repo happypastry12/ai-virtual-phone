@@ -10,7 +10,8 @@ import {
 const PROMPT_TIMESTAMP_PATTERN = "\\d{4}-\\d{2}-\\d{2}\\s+\\d{2}:\\d{2}";
 const PROMPT_TIMESTAMP_WITH_ZONE_PATTERN = `${PROMPT_TIMESTAMP_PATTERN}(?:\\s+[^)）\\]]+)?`;
 const PROMPT_EVENT_LABEL_PATTERN = [
-  "私聊",
+  // 群聊里会标成「私聊·角色名」，见 short-term-assembler
+  "私聊(?:·[^\\s\\[\\]（）()]{1,40})?",
   "群聊「[^」]*」",
   "朋友圈",
   "事件",

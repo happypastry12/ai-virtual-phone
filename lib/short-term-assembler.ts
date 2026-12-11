@@ -1202,6 +1202,18 @@ function buildNativeTimelineKey(entry: NativeTimelineEntry): string {
     return [entry.sourceApp, entry.sourceDetail ?? "", entry.groupSessionId ?? "", entry.id].join(":");
 }
 
+/** 群聊提示词里会同时混进好几个成员各自的私聊；不标是谁的，「[私聊] 用户: …」就分不清是对谁说的。 */
+export const PRIVATE_CHAT_LABEL_SEPARATOR = "·";
+
+function attributePrivateChatEntry(entry: NativeTimelineEntry, characterName: string): NativeTimelineEntry {
+    if (entry.sourceApp !== "chat") return entry;
+    if (entry.sourceDetail !== "direct" && entry.sourceDetail !== "system") return entry;
+    if (!entry.content.startsWith("[私聊")) return entry;
+    const rest = entry.content.slice("[私聊".length);
+    if (rest.startsWith(PRIVATE_CHAT_LABEL_SEPARATOR)) return entry;
+    return { ...entry, content: `[私聊${PRIVATE_CHAT_LABEL_SEPARATOR}${characterName}${rest}` };
+}
+
 export function prepareGroupShortTermContext(
     characterIds: string[],
     history: ChatMessage[],
@@ -1225,6 +1237,7 @@ export function prepareGroupShortTermContext(
     const memConfig = loadMemoryConfig();
     const allowed = memConfig.shortTermAllowedSources ?? {};
 
+    const characterNames = new Map(loadCharacters().map(character => [character.id, character.name]));
     for (const characterId of uniqueCharacterIds) {
         let timeline = loadNativeTimeline(characterId, {
             userName: options?.userName,
@@ -1234,11 +1247,13 @@ export function prepareGroupShortTermContext(
             promptTimestampOptions,
         });
         timeline = filterTimelineByAllowedSources(timeline, allowed);
+        const characterName = characterNames.get(characterId) ?? "角色";
         for (const entry of timeline) {
             if (entry.sourceApp === "chat" && entry.sourceDetail === "group" && entry.groupSessionId === options?.excludeGroupSessionId) {
                 continue;
             }
-            timelineByKey.set(buildNativeTimelineKey(entry), entry);
+            const attributed = attributePrivateChatEntry(entry, characterName);
+            timelineByKey.set(buildNativeTimelineKey(attributed), attributed);
         }
     }
 
