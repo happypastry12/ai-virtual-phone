@@ -44,6 +44,7 @@ import { YumeApp } from "@/components/yume/yume-app";
 import { BirthdayApp } from "@/components/birthday/birthday-app";
 import { WorldlineApp } from "@/components/worldline/worldline-app";
 import { WardrobeApp } from "@/components/wardrobe/wardrobe-app";
+import { OtodokeApp } from "@/components/otodoke/otodoke-app";
 import { PrankOverlay } from "@/components/prank/prank-overlay";
 import InterviewMagazineApp from "@/components/interview/interview-magazine-app";
 import { CoCreateApp } from "@/components/cocreate/cocreate-app";
@@ -1818,6 +1819,7 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets }: Deskto
       void import("@/lib/birthday/birthday-service").then(m => m.startBirthdayService()).catch(() => undefined);
       void import("@/lib/wardrobe/wardrobe-engine").then(m => m.startWardrobeService()).catch(() => undefined);
       void import("@/lib/prank/prank-engine").then(m => m.startPrankService()).catch(() => undefined);
+      void import("@/lib/otodoke/otodoke-engine").then(m => m.startOtodokeService()).catch(() => undefined);
       const stopWeixinCloudRealtimeSync = startWeixinCloudRealtimeSync();
       servicesStarted = true;
       cleanupWeixinCloudRealtimeSync = stopWeixinCloudRealtimeSync;
@@ -4130,6 +4132,10 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
 
     if (activeApp === "wardrobe") {
       return <WardrobeApp onClose={() => setActiveApp(null)} onNotice={setNotice} />;
+    }
+
+    if (activeApp === "otodoke") {
+      return <OtodokeApp onClose={() => setActiveApp(null)} onNotice={setNotice} />;
     }
 
     if (activeApp === "appmarket") {

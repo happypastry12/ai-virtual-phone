@@ -46,6 +46,7 @@ import {
   mdiSourceBranch,
   mdiHanger,
   mdiStorefrontOutline,
+  mdiPackageVariantClosed,
 } from "@mdi/js";
 
 type IconGlyphProps = {
@@ -79,6 +80,7 @@ const MDI_PATHS: Record<IconId, string> = {
   birthday: mdiCakeVariant,
   worldline: mdiSourceBranch,
   wardrobe: mdiHanger,
+  otodoke: mdiPackageVariantClosed,
   vnplay: mdiPlayCircle,
   vnchapters: mdiBookmark,
   moments: mdiCamera,
